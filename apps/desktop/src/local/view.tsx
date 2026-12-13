@@ -3,6 +3,7 @@ import {Badge,Card,Field,Modal,Notice} from '../components';
 import {emptyBrief,LocalFailure,maxLength,platforms,type Brief,type Command,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
 import {BackupActions,RestoreDialog} from './backup-view';
+import {desktopHost} from './native';
 import './view.css';
 const base='#/local';
 const projectUrl=(id:string)=>base+'/proyecto/'+encodeURIComponent(id);
@@ -22,7 +23,7 @@ export function LocalWorkspace({path}:{path:string}){
  const project=state?.projects.find(p=>p.id===projectId);
  return <div className="local-shell"><header className="top"><div className="row"><span aria-hidden className="brandmark">F</span><a className="local-brand" href={base}>FábricaTech</a><Badge tone="good">Modo local</Badge></div><a className="button" href="#/inicio">Volver a demostración</a></header>
  <main className="main local-main"><nav className="row local-nav" aria-label="Espacio local"><a className="button" href={base} aria-current={isHome?'page':undefined}>Mis proyectos locales</a><a className="button primary" href={base+'/crear'} aria-current={isDraft?'page':undefined}>Crear proyecto local</a>{isHome&&<button className="button" onClick={()=>setRestore(true)}>Recuperar una copia</button>}</nav>
- <p className="muted">Los datos quedan en este navegador y perfil. No se sincronizan ni se envían. No pegues claves ni datos confidenciales.</p>
+ <p className="muted">{desktopHost()?'Los proyectos quedan en el almacenamiento de esta app. Los respaldos se guardan en la carpeta que elijas.':'Los datos quedan en este navegador y perfil. No se sincronizan ni se envían.'} No pegues claves ni datos confidenciales.</p>
  {readError?<Card title="Almacenamiento no disponible"><Notice error>{readError}</Notice><button className="button" onClick={()=>{setReadError('');setReadAttempt(x=>x+1)}}>Reintentar lectura</button></Card>:!state?<p role="status">Abriendo el espacio local…</p>:isHome?
  <><h1>Mis proyectos locales</h1>{state.projects.length?<div className="grid">{state.projects.map(p=><Card key={p.id} title={p.brief.name}><Badge>En preparación</Badge><p className="spacer">{p.brief.idea}</p><p className="muted">{p.brief.platform} · revisión {p.revision}</p><a className="button" href={projectUrl(p.id)}>Abrir proyecto: {p.brief.name}</a></Card>)}</div>:<Card title="Todavía no tienes proyectos guardados"><p>Parte por definir qué quieres crear. No se ejecutará código.</p><a href={base+'/crear'}>Empezar un proyecto local</a></Card>}
  {state.draft.brief.name&&<Card title="Borrador guardado"><p>{state.draft.brief.name}</p><a href={base+'/crear'}>Retomar borrador</a></Card>}</>:

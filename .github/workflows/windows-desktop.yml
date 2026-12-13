@@ -1,0 +1,39 @@
+name: Verificación de escritorio Windows
+on:
+  push:
+    branches: [doty/interfaz-primero]
+    paths:
+      - ".github/workflows/windows-desktop.yml"
+      - "Cargo.*"
+      - "crates/**"
+      - "src-tauri/**"
+      - "apps/desktop/**"
+      - "package*.json"
+      - "tests/**"
+      - "tsconfig.json"
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Instalar dependencias de frontend
+        run: npm ci --ignore-scripts
+      - name: Validar TypeScript y lógica
+        run: npm test
+      - name: Instalar el toolchain Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+      - name: Probar el núcleo de respaldo
+        run: cargo test --locked -p fabricatech-workspace
+      - name: Comprobar el host Tauri
+        run: cargo check --locked -p fabricatech-desktop
+      - name: Compilar escritorio sin empaquetar instalador
+        run: npm run desktop:build

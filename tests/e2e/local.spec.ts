@@ -99,3 +99,27 @@ test('un archivo de respaldo inválido no habilita la recuperación',async({page
  await dialog.getByLabel('Archivo de respaldo JSON').setInputFiles({name:'invalido.json',mimeType:'application/json',buffer:Buffer.from('{}')});
  await expect(dialog.getByRole('alert')).toContainText('formato válido');await expect(dialog.getByRole('button',{name:'Recuperar como proyecto nuevo'})).toHaveCount(0);
 });
+
+test('el host desktop invoca solo los comandos nativos de respaldo y lectura',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  let saved:string|null=null;
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args?:{raw?:string})=>{
+    if(command==='workspace_save_snapshot'&&args?.raw){saved=args.raw;return '.assembler/copia-prueba.json';}
+    if(command==='workspace_open_snapshot')return saved;
+    throw new Error('Comando fuera del contrato de prueba.');
+   }
+  }});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Guardar copia en carpeta'}).click();
+ await expect(page.getByText('Copia guardada y verificada en .assembler/copia-prueba.json')).toBeVisible();
+ await page.getByRole('link',{name:'Mis proyectos locales'}).click();
+ await page.getByRole('button',{name:'Recuperar una copia'}).click();
+ const d=page.getByRole('dialog');
+ await d.getByRole('button',{name:'Abrir respaldo en el escritorio'}).click();
+ await expect(d).toContainText('Revisión original: 1');
+ await d.getByRole('button',{name:'Recuperar como proyecto nuevo'}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
+});

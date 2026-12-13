@@ -1,0 +1,17 @@
+{
+  "kind": "fabricatech.project.snapshot",
+  "payload": {
+    "schema": 1,
+    "sourceId": "local-12345678-1234-1234-1234-123456789012",
+    "sourceRevision": 4,
+    "savedAt": "2026-12-13T21:00:00.000Z",
+    "brief": {
+      "name": "Tienda vecinal",
+      "idea": "Catálogo\nCafé y pan",
+      "audience": "Vecinos",
+      "requirements": "Mostrar productos con «ofertas»",
+      "platform": "Móvil"
+    }
+  },
+  "sha256": "3ba62cec6e0a9823044bf2ff077c1f16beaa31f06aa7a36ecce148c71c44dbb1"
+}

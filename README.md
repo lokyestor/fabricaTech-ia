@@ -19,3 +19,9 @@ IndexedDB, dentro del perfil y origen del navegador. Usar otro host,
 puerto, perfil o navegador no comparte los datos. Borrar el almacenamiento
 del sitio elimina esos registros. No es una copia de seguridad ni el
 workspace Tauri definitivo. No ingrese secretos o archivos privados.
+
+## Escritorio Tauri 2
+
+Consulta [la guía de escritorio](docs/desktop-tauri.md) para la ventana local,
+los respaldos nativos y la validación en Windows. La opción de navegador
+sigue disponible; no se distribuye un instalador en este corte.

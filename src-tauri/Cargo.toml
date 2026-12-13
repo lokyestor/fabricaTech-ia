@@ -1,0 +1,16 @@
+[package]
+name = "fabricatech-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+fabricatech-workspace = { path = "../crates/workspace" }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

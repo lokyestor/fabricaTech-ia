@@ -1,0 +1,214 @@
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, Metadata, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+pub const LIMIT_BYTES: usize = 96 * 1024;
+const KIND: &str = "fabricatech.project.snapshot";
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Brief {
+    name: String,
+    idea: String,
+    audience: String,
+    requirements: String,
+    platform: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Payload {
+    schema: u8,
+    source_id: String,
+    source_revision: u64,
+    saved_at: String,
+    brief: Brief,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    kind: String,
+    payload: Payload,
+    sha256: String,
+}
+
+#[derive(Debug)]
+pub enum WorkspaceError {
+    TooLarge,
+    Invalid,
+    Integrity,
+    Destination,
+    Io,
+}
+impl std::fmt::Display for WorkspaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::TooLarge => "La copia supera el tamaño permitido.",
+            Self::Invalid => "La copia no tiene el formato esperado.",
+            Self::Integrity => "La copia no pasó la comprobación de integridad.",
+            Self::Destination => "La carpeta de respaldo no es un destino permitido.",
+            Self::Io => "No se pudo leer o guardar la copia en el disco.",
+        })
+    }
+}
+impl std::error::Error for WorkspaceError {}
+impl From<std::io::Error> for WorkspaceError {
+    fn from(_: std::io::Error) -> Self { Self::Io }
+}
+
+fn timestamp_shape(value: &str) -> bool {
+    value.len() == 24 && value.bytes().enumerate().all(|(i, c)| match i {
+        4 | 7 => c == b'-', 10 => c == b'T', 13 | 16 => c == b':', 19 => c == b'.', 23 => c == b'Z',
+        _ => c.is_ascii_digit(),
+    })
+}
+
+fn validate(raw: &str) -> Result<Envelope, WorkspaceError> {
+    if raw.len() > LIMIT_BYTES { return Err(WorkspaceError::TooLarge); }
+    let env: Envelope = serde_json::from_str(raw).map_err(|_| WorkspaceError::Invalid)?;
+    let p = &env.payload;
+    let fields = [
+        (&p.brief.name, 100), (&p.brief.idea, 4000), (&p.brief.audience, 500), (&p.brief.requirements, 8000),
+    ];
+    let valid_id = p.source_id.strip_prefix("local-").and_then(|id| Uuid::parse_str(id).ok())
+        .is_some_and(|id| format!("local-{id}") == p.source_id);
+    if env.kind != KIND || p.schema != 1 || !valid_id || !timestamp_shape(&p.saved_at)
+        || !(1..=9_007_199_254_740_991).contains(&p.source_revision)
+        || !matches!(p.brief.platform.as_str(), "Web" | "Móvil" | "Escritorio")
+        || fields.iter().any(|(s, max)| s.is_empty() || s.trim() != s.as_str() || s.encode_utf16().count() > *max) {
+        return Err(WorkspaceError::Invalid);
+    }
+    let canonical = serde_json::to_vec(p).map_err(|_| WorkspaceError::Invalid)?;
+    if format!("{:x}", Sha256::digest(canonical)) != env.sha256 { return Err(WorkspaceError::Integrity); }
+    Ok(env)
+}
+
+fn redirected(meta: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0 || meta.file_type().is_symlink()
+    }
+    #[cfg(not(windows))]
+    { meta.file_type().is_symlink() }
+}
+
+fn canonical_child(root: &Path) -> Result<PathBuf, WorkspaceError> {
+    let child = root.join(".assembler");
+    let meta = fs::symlink_metadata(&child)?;
+    if redirected(&meta) || !meta.is_dir() || fs::canonicalize(&child)?.parent() != Some(root) {
+        return Err(WorkspaceError::Destination);
+    }
+    Ok(child)
+}
+
+/// Only call with a path chosen by the user in a native folder dialog.
+pub fn save_snapshot(selected_root: &Path, raw: &str) -> Result<String, WorkspaceError> {
+    let copy = validate(raw)?;
+    let root = fs::canonicalize(selected_root)?;
+    if !root.is_dir() { return Err(WorkspaceError::Destination); }
+    match fs::create_dir(root.join(".assembler")) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
+    let folder = canonical_child(&root)?;
+    let stamp: String = copy.payload.saved_at.chars().filter(|c| !matches!(c, '-' | ':' | '.')).collect();
+    let id = Uuid::new_v4();
+    let name = format!("checkpoint-{stamp}-{id}.json");
+    let temp = folder.join(format!(".pending-{id}"));
+    let final_path = folder.join(&name);
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let written = (|| -> Result<(), WorkspaceError> {
+        file.write_all(raw.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        canonical_child(&root)?;
+        // No File::rename replacement semantics: a collision or unsupported filesystem fails closed.
+        fs::hard_link(&temp, &final_path)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&temp);
+    written?;
+    let verified = read_snapshot(&final_path)?;
+    if verified != raw { return Err(WorkspaceError::Integrity); }
+    Ok(format!(".assembler/{name}"))
+}
+
+/// Only call with a path chosen by the user in a native file dialog.
+pub fn read_snapshot(path: &Path) -> Result<String, WorkspaceError> {
+    let meta = fs::symlink_metadata(path)?;
+    if redirected(&meta) || !meta.is_file() || path.extension().and_then(|s|s.to_str()) != Some("json") {
+        return Err(WorkspaceError::Destination);
+    }
+    if meta.len() > LIMIT_BYTES as u64 { return Err(WorkspaceError::TooLarge); }
+    let mut bytes = Vec::new();
+    File::open(path)?.take((LIMIT_BYTES + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT_BYTES { return Err(WorkspaceError::TooLarge); }
+    let raw = String::from_utf8(bytes).map_err(|_| WorkspaceError::Invalid)?;
+    validate(&raw)?;
+    Ok(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("fabricatech-test-{}", Uuid::new_v4()));
+            fs::create_dir(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for Scratch { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+    fn fixture() -> String {
+        let payload = Payload { schema:1, source_id:"local-12345678-1234-1234-1234-123456789012".into(),
+            source_revision:2, saved_at:"2026-12-13T21:00:00.000Z".into(),
+            brief:Brief {name:"Tienda vecinal".into(), idea:"Catálogo".into(), audience:"Vecinos".into(), requirements:"Mostrar productos".into(), platform:"Móvil".into()}
+        };
+        let sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&payload).unwrap()));
+        serde_json::to_string_pretty(&Envelope {kind:KIND.into(), payload, sha256}).unwrap()
+    }
+    #[test]
+    fn reads_snapshot_generated_by_typescript() {
+        let browser_copy = include_str!("../../../tests/fixtures/native-snapshot.json");
+        let snapshot = validate(browser_copy).unwrap();
+        assert_eq!(snapshot.payload.source_revision, 4);
+        assert_eq!(snapshot.payload.brief.platform, "Móvil");
+    }
+    #[test]
+    fn saves_two_distinct_verified_copies() {
+        let dir=Scratch::new(); let raw=fixture();
+        let a=save_snapshot(&dir.0,&raw).unwrap();let b=save_snapshot(&dir.0,&raw).unwrap();
+        assert_ne!(a,b);assert_eq!(read_snapshot(&dir.0.join(a)).unwrap(), raw);
+        assert_eq!(fs::read_dir(dir.0.join(".assembler")).unwrap().count(),2);
+    }
+    #[test]
+    fn rejects_invalid_data_before_touching_the_folder() {
+        let dir=Scratch::new();
+        assert!(matches!(save_snapshot(&dir.0,&fixture().replace("Catálogo","Distinto")),Err(WorkspaceError::Integrity)));
+        assert!(!dir.0.join(".assembler").exists());
+        assert!(matches!(save_snapshot(&dir.0,&"x".repeat(LIMIT_BYTES+1)),Err(WorkspaceError::TooLarge)));
+    }
+    #[test]
+    fn refuses_existing_file_instead_of_workspace_subfolder() {
+        let dir=Scratch::new(); let marker=dir.0.join(".assembler");fs::write(&marker,"no tocar").unwrap();
+        assert!(save_snapshot(&dir.0,&fixture()).is_err());
+        assert_eq!(fs::read_to_string(marker).unwrap(),"no tocar");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn rejects_redirected_subfolder() {
+        let dir=Scratch::new();let external=Scratch::new();
+        std::os::unix::fs::symlink(&external.0,dir.0.join(".assembler")).unwrap();
+        assert!(matches!(save_snapshot(&dir.0,&fixture()),Err(WorkspaceError::Destination)));
+        assert_eq!(fs::read_dir(&external.0).unwrap().count(),0);
+    }
+}
