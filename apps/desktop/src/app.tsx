@@ -8,7 +8,7 @@ import {defaultPrefs,Intelligence,Resources,Settings} from './ecosystem';
 const defaultTabs:Partial<Record<ViewId,string>>={'04':'Resumen','06':'Solicitar cambio','07':'Pruebas','08':'Publicar','09':'Biblioteca reutilizable','10':'Proveedores','11':'Apariencia'};
 const help:Record<ViewId,string>={'01':'Crea un proyecto o retoma uno existente.','02':'Encuentra tus proyectos sin navegar por carpetas.','03':'Describe tu idea paso a paso.','04':'Revisa qué se construirá.','05':'Consulta el avance y simula una pausa.','06':'Analiza mejoras sin tocar el proyecto.','07':'Consulta evidencia y bloqueos.','08':'Revisa versiones y opciones de entrega.','09':'Compara componentes y herramientas.','10':'Entiende canales, permisos y límites.','11':'Personaliza la aplicación y consulta ayuda.'};
 export function App(){
- const [path,setPath]=useState(location.hash.slice(1)),[open,setOpen]=useState(false),[active,setActive]=useState<string|null>(null);
+ const [path,setPath]=useState(location.hash.slice(1)),[open,setOpen]=useState(false),[active,setActive]=useState<string|null>(()=>parseRoute(location.hash.slice(1)).project??null);
  const [prefs,setPrefs]=useState(defaultPrefs),[systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
  const [overlay,setOverlay]=useState<'search'|'notifications'|null>(null),[search,setSearch]=useState(''),[filter,setFilter]=useState(''),[tabs,setTabs]=useState<Record<string,string>>({});
  const [step,setStep]=useState(0),[draft,setDraft]=useState(blankDraft);

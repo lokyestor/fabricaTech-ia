@@ -1,0 +1,196 @@
+{
+  "schema_version": "1.0",
+  "design_profile": "Engineering Studio",
+  "phase": "frontend-first / review pending",
+  "views": [
+    {
+      "screen_id": "UI-01",
+      "route": "/inicio",
+      "feature": "Inicio",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "projects/runs",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [
+        "01-inicio-claro.png"
+      ],
+      "test_ids": [
+        "FL-01",
+        "FL-03"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-02",
+      "route": "/proyectos",
+      "feature": "Mis proyectos",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "projects",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-01",
+        "FL-02"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-03",
+      "route": "/crear",
+      "feature": "Crear proyecto",
+      "fixture_ids": [],
+      "domain_contract_id": "draft/projects",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [
+        "03-asistente-claro.png"
+      ],
+      "test_ids": [
+        "FL-01"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-04",
+      "route": "/proyecto/:id",
+      "feature": "Estudio",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "projects",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-01",
+        "FL-02"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-05",
+      "route": "/proyecto/:id/ejecuciones",
+      "feature": "Ejecuciones",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "runs",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [
+        "05-ejecuciones-oscuro.png"
+      ],
+      "test_ids": [
+        "FL-03"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-06",
+      "route": "/proyecto/:id/cambios",
+      "feature": "Cambios y reparaciones",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "changes/quality",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-02",
+        "FL-04"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-07",
+      "route": "/proyecto/:id/calidad",
+      "feature": "Calidad y seguridad",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "quality",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [
+        "07-calidad-800.png"
+      ],
+      "test_ids": [
+        "FL-04",
+        "FL-07"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-08",
+      "route": "/proyecto/:id/entregas",
+      "feature": "Entregas y versiones",
+      "fixture_ids": [
+        "tienda",
+        "agenda"
+      ],
+      "domain_contract_id": "quality/releases",
+      "mock_adapter": "createMockGateway",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-07"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-09",
+      "route": "/recursos",
+      "feature": "Recursos",
+      "fixture_ids": [],
+      "domain_contract_id": "tools",
+      "mock_adapter": "page_fixture",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-05"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-10",
+      "route": "/inteligencia",
+      "feature": "Inteligencia",
+      "fixture_ids": [],
+      "domain_contract_id": "providers",
+      "mock_adapter": "page_fixture",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-06",
+        "FL-08"
+      ],
+      "approval_status": "pending"
+    },
+    {
+      "screen_id": "UI-11",
+      "route": "/ajustes",
+      "feature": "Ajustes y ayuda",
+      "fixture_ids": [],
+      "domain_contract_id": "preferences",
+      "mock_adapter": "page_fixture",
+      "pending_real_adapter": true,
+      "visual_snapshot_ids": [],
+      "test_ids": [
+        "FL-09"
+      ],
+      "approval_status": "pending"
+    }
+  ]
+}

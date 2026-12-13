@@ -1,6 +1,26 @@
 {
- "name":"fabricatech-ia","version":"0.1.0","private":true,"type":"module",
- "scripts":{"dev":"vite apps/desktop","build":"tsc --noEmit && vite build apps/desktop","preview":"vite preview apps/desktop","test":"node --experimental-strip-types --test tests/*.test.ts","test:e2e":"playwright test"},
- "dependencies":{"react":"19.2.0","react-dom":"19.2.0"},
- "devDependencies":{"@types/react":"19.2.2","@types/react-dom":"19.2.2","@types/node":"24.10.1","vite":"7.2.2","typescript":"5.9.3","@playwright/test":"1.57.0"}
+ "name": "fabricatech-ia",
+ "version": "0.1.0",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "dev": "vite apps/desktop",
+  "build": "tsc --noEmit && vite build apps/desktop",
+  "preview": "vite preview apps/desktop",
+  "test": "node --experimental-strip-types --test tests/*.test.ts",
+  "test:e2e": "playwright test"
+ },
+ "dependencies": {
+  "react": "19.2.0",
+  "react-dom": "19.2.0"
+ },
+ "devDependencies": {
+  "@axe-core/playwright": "4.14.1",
+  "@playwright/test": "1.57.0",
+  "@types/node": "24.10.1",
+  "@types/react": "19.2.2",
+  "@types/react-dom": "19.2.2",
+  "typescript": "5.9.3",
+  "vite": "7.2.2"
+ }
 }
