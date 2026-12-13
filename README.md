@@ -1,5 +1,12 @@
 # FábricaTech IA
+Universal Software Assembler. Construcción frontend-first según el capítulo 44 de la especificación v1.7.
+El prototipo es una demostración local: no usa credenciales, APIs de IA ni comandos de sistema.
 
-Ensamblador de software guiado por requisitos, con interfaz en español.
+```sh
+npm ci
+npm run dev
+npm run build
+npm test
+```
 
-El código de trabajo se mantiene en la rama `doty/interfaz-primero`. Este README inicial no contiene código.
+El frontend React/TypeScript vive en `apps/desktop`. No se considera integrado el host Tauri ni ningún backend.
