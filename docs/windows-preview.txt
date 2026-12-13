@@ -1,0 +1,25 @@
+FABRICATECH - VERSION DE PRUEBA PARA WINDOWS X64
+
+Esta compilacion de la rama de desarrollo no es un instalador y no esta
+firmada. Requiere Windows de 64 bits y Microsoft Edge WebView2 Runtime.
+BUILD.txt identifica el commit que genero este archivo.
+
+1. Extrae todo el ZIP a una carpeta local.
+2. En PowerShell, desde esa carpeta, ejecuta:
+   Get-FileHash -Algorithm SHA256 -LiteralPath .\FabricaTech.exe
+   Compara el resultado con SHA256SUMS.txt. Si no coincide, no lo ejecutes.
+3. Abre FabricaTech.exe. Si falta WebView2, usa el enlace oficial de Microsoft:
+   https://developer.microsoft.com/microsoft-edge/webview2/
+   Si tu equipo impide abrir software no firmado, no cambies sus protecciones.
+
+PRUEBA DE RESPALDO
+
+- En Espacio local, crea un proyecto de prueba con datos ficticios.
+- Usa Guardar copia en carpeta. Elige una carpeta vacia en un disco NTFS.
+- Comprueba que se creo una copia en la subcarpeta .assembler.
+- En Recuperar una copia, abre ese respaldo con el selector del escritorio.
+- Recuperalo como proyecto nuevo y comprueba que conserva la definicion
+  sin modificar el original. Cierra y vuelve a abrir la app para comprobar
+  que ambos proyectos aparecen en el espacio local.
+
+Una compilacion correcta no equivale a una prueba de apertura en tu equipo.

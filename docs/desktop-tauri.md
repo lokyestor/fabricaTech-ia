@@ -37,3 +37,12 @@ npm ci
 npm run desktop:dev
 ```
 Para compilar el ejecutable sin instalador: `npm run desktop:build`.
+
+## Probar el ejecutable descargable
+En GitHub, abre la ejecución verde de **Verificación de escritorio Windows**
+de la rama de trabajo y descarga **FabricaTech-Windows-x64** en **Artifacts**.
+GitHub exige iniciar sesión y tener acceso de lectura al repositorio. El
+archivo queda disponible por hasta 14 días y no es una publicación ni un
+instalador. El ZIP incluye el ejecutable x64 sin firmar, el SHA-256 del
+ejecutable, el commit de origen y una guía para una prueba manual de respaldo
+y recuperación. No se debe ejecutar si el hash no coincide.

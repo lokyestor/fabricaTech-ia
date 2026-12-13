@@ -8,6 +8,7 @@ on:
       - "crates/**"
       - "src-tauri/**"
       - "apps/desktop/**"
+      - "docs/windows-preview.txt"
       - "package*.json"
       - "tests/**"
       - "tsconfig.json"
@@ -35,5 +36,27 @@ jobs:
         run: cargo test --locked -p fabricatech-workspace
       - name: Comprobar el host Tauri
         run: cargo check --locked -p fabricatech-desktop
-      - name: Compilar escritorio sin empaquetar instalador
-        run: npm run desktop:build
+      - name: Compilar escritorio Windows x64 sin instalador
+        run: npm run desktop:build -- --target x86_64-pc-windows-msvc
+      - name: Preparar ejecutable y suma de comprobación
+        shell: pwsh
+        env:
+          PREVIEW_DIR: ${{ runner.temp }}/fabricatech-preview
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item -LiteralPath 'target/x86_64-pc-windows-msvc/release/fabricatech-desktop.exe'
+          if ($exe.Length -le 0) { throw 'El ejecutable está vacío.' }
+          New-Item -Path $env:PREVIEW_DIR -ItemType Directory -Force | Out-Null
+          $destination = Join-Path $env:PREVIEW_DIR 'FabricaTech.exe'
+          Copy-Item -LiteralPath $exe.FullName -Destination $destination
+          Copy-Item -LiteralPath 'docs/windows-preview.txt' -Destination (Join-Path $env:PREVIEW_DIR 'LEEME.txt')
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $destination).Hash.ToLowerInvariant()
+          "$hash  FabricaTech.exe" | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:PREVIEW_DIR 'SHA256SUMS.txt')
+          "Commit: $env:GITHUB_SHA" | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:PREVIEW_DIR 'BUILD.txt')
+      - name: Publicar la versión de prueba
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: FabricaTech-Windows-x64
+          path: ${{ runner.temp }}/fabricatech-preview/
+          if-no-files-found: error
+          retention-days: 14
