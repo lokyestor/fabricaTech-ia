@@ -1,0 +1,10 @@
+.local-shell{min-height:100vh;display:grid;grid-template-rows:auto 1fr auto}
+.local-main{max-width:1050px}
+.local-brand{color:var(--text);text-decoration:none;font-weight:750}
+.local-nav{margin-bottom:14px}
+.local-detail{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
+.local-shell dl,.local-shell dd{margin:0 0 14px}
+.local-shell dt{font-weight:650}
+.local-shell dd{white-space:pre-wrap;overflow-wrap:anywhere}
+.local-form-fields{border:0;margin:0;padding:0}
+@media(max-width:760px){.local-detail{grid-template-columns:1fr}}

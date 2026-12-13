@@ -10,3 +10,12 @@ npm test
 ```
 
 El frontend React/TypeScript vive en `apps/desktop`. No se considera integrado el host Tauri ni ningún backend.
+
+## Espacio local
+
+En el menú, abre **Espacio local** para guardar un borrador o un proyecto
+real de esta primera etapa. Los proyectos y sus revisiones quedan en
+IndexedDB, dentro del perfil y origen del navegador. Usar otro host,
+puerto, perfil o navegador no comparte los datos. Borrar el almacenamiento
+del sitio elimina esos registros. No es una copia de seguridad ni el
+workspace Tauri definitivo. No ingrese secretos o archivos privados.

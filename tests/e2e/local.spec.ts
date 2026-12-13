@@ -1,0 +1,65 @@
+import {test,expect,type Page} from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+async function fillBrief(page:Page,name='Catálogo de prueba'){
+ await page.getByRole('textbox',{name:'Nombre',exact:true}).fill(name);
+ await page.getByRole('textbox',{name:'Qué quieres crear'}).fill('Una aplicación de catálogo.');
+ await page.getByRole('textbox',{name:'Quién lo usará'}).fill('Una tienda de ejemplo.');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Mostrar productos.');
+}
+test('guardar borrador, reabrirlo, crear y revisar un proyecto sin salir del navegador',async({page,context})=>{
+ const external:string[]=[];
+ context.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4173'))external.push(r.url());});
+ await page.goto('/#/inicio');
+ await page.getByRole('link',{name:'Espacio local'}).click();
+ await page.getByRole('link',{name:'Crear proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('Completa nombre');
+ await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Borrador local');
+ await page.getByRole('button',{name:'Guardar borrador local',exact:true}).click();
+ await expect(page.getByText('Borrador guardado en este navegador.')).toBeVisible();
+ await page.reload();
+ await expect(page.getByRole('textbox',{name:'Nombre',exact:true})).toHaveValue('Borrador local');
+ await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',exact:true})).toBeVisible();
+ const second=await context.newPage();
+ await second.goto('/#/local');await expect(second.getByRole('link',{name:'Abrir proyecto: Catálogo de prueba'})).toBeVisible();
+ await expect(second.getByText('Borrador guardado',{exact:true})).toHaveCount(0);
+ await second.getByRole('link',{name:'Abrir proyecto: Catálogo de prueba'}).click();
+ await expect(second.getByText('Mostrar productos.',{exact:true})).toBeVisible();
+ await second.getByRole('link',{name:'Volver a demostración'}).click();
+ await expect(second.getByText('Catálogo de prueba',{exact:true})).toHaveCount(0);
+ expect(external).toEqual([]);
+});
+test('dos pestañas no sobrescriben silenciosamente la misma revisión',async({page,context})=>{
+ await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();await expect(page.getByRole('heading',{name:'Catálogo de prueba',exact:true})).toBeVisible();
+ const other=await context.newPage();
+ await other.goto(page.url());
+ for(const p of [page,other])await p.getByRole('button',{name:'Editar proyecto',exact:true}).click();
+ await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Versión de la primera pestaña');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(page.getByRole('heading',{name:'Versión de la primera pestaña'})).toBeVisible();
+ await other.getByRole('textbox',{name:'Nombre',exact:true}).fill('Edición de la segunda pestaña');
+ await other.getByRole('button',{name:'Guardar cambios'}).click();
+ const dialog=other.getByRole('dialog');
+ await expect(dialog).toContainText('Versión de la primera pestaña');
+ await dialog.getByRole('button',{name:'Conservar mi edición'}).click();
+ await expect(other.getByRole('textbox',{name:'Nombre',exact:true})).toHaveValue('Edición de la segunda pestaña');
+ await other.getByRole('button',{name:'Guardar cambios'}).click();
+ await dialog.getByRole('button',{name:'Cargar versión reciente'}).click();
+ await expect(other.getByRole('textbox',{name:'Nombre',exact:true})).toHaveValue('Versión de la primera pestaña');
+});
+test('una falla de almacenamiento no muestra un guardado exitoso',async({page})=>{
+ await page.addInitScript(()=>{Object.defineProperty(window,'indexedDB',{value:undefined});});
+ await page.goto('/#/local');
+ await expect(page.getByRole('alert')).toContainText('No se pudo guardar o leer');
+ await expect(page.getByText('Borrador guardado en este navegador.')).toHaveCount(0);
+});
+test('espacio local visible a 800 px, captura y auditoría automática',async({page},testInfo)=>{
+ await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',exact:true})).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('espacio-local-proyecto.png'),fullPage:true});
+ await page.setViewportSize({width:800,height:768});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const result=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+ expect(result.violations.map(x=>[x.id,x.nodes.map(n=>n.target)])).toEqual([]);
+});

@@ -4,10 +4,16 @@ import {Badge,Card,Field,Modal,Notice} from './components';
 import {blankDraft,gateway} from './demo';
 import {Home,Projects,Study,Wizard,url,getStatus} from './projects';
 import {Changes,Execution,Quality,Releases} from './workspace';
+import {LocalWorkspace} from './local/view';
 import {defaultPrefs,Intelligence,Resources,Settings} from './ecosystem';
 const defaultTabs:Partial<Record<ViewId,string>>={'04':'Resumen','06':'Solicitar cambio','07':'Pruebas','08':'Publicar','09':'Biblioteca reutilizable','10':'Proveedores','11':'Apariencia'};
 const help:Record<ViewId,string>={'01':'Crea un proyecto o retoma uno existente.','02':'Encuentra tus proyectos sin navegar por carpetas.','03':'Describe tu idea paso a paso.','04':'Revisa qué se construirá.','05':'Consulta el avance y simula una pausa.','06':'Analiza mejoras sin tocar el proyecto.','07':'Consulta evidencia y bloqueos.','08':'Revisa versiones y opciones de entrega.','09':'Compara componentes y herramientas.','10':'Entiende canales, permisos y límites.','11':'Personaliza la aplicación y consulta ayuda.'};
 export function App(){
+ const [locationPath,setLocationPath]=useState(location.hash.slice(1));
+ useEffect(()=>{const change=()=>setLocationPath(location.hash.slice(1));window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
+ return locationPath==='/local'||locationPath.startsWith('/local/')?<LocalWorkspace path={locationPath}/>:<DemoApp/>;
+}
+function DemoApp(){
  const [path,setPath]=useState(location.hash.slice(1)),[open,setOpen]=useState(false),[active,setActive]=useState<string|null>(()=>parseRoute(location.hash.slice(1)).project??null);
  const [prefs,setPrefs]=useState(defaultPrefs),[systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
  const [overlay,setOverlay]=useState<'search'|'notifications'|null>(null),[search,setSearch]=useState(''),[filter,setFilter]=useState(''),[tabs,setTabs]=useState<Record<string,string>>({});
@@ -38,7 +44,7 @@ export function App(){
  else if(scoped){const args={p:scoped,state,tab,setTab};const Screen={'04':Study,'05':Execution,'06':Changes,'07':Quality,'08':Releases}[route.id];page=<Screen key={scoped.id+route.id} {...args}/>;}
  return <><a className="skip" href="#contenido" onClick={e=>{e.preventDefault();document.getElementById('contenido')?.focus()}}>Saltar al contenido</a><div className={'shell '+(prefs.density==='Compacta'?'compact':'')}>
  <aside className={'rail'+(open?' open':'')} id="menu-principal"><div className="brand"><span aria-hidden className="brandmark">F</span><div>FábricaTech<small style={{display:'block',fontSize:'.72rem'}}>Estudio de software</small></div></div>
- {['Espacio de trabajo',selected?.name].map((group,i)=>group&&<nav key={i} aria-label={group}><h2>{group}</h2>{routes.filter(r=>i===0? !r[2].includes(':id'):r[2].includes(':id')).map(([id,label,,icon])=><a key={id} href={url(id,selected?.id)} className="nav-link" aria-current={route.id===id?'page':undefined}><span className="nav-icon" aria-hidden>{icon}</span>{label}</a>)}</nav>)}</aside>
+ {['Espacio de trabajo',selected?.name].map((group,i)=>group&&<nav key={i} aria-label={group}><h2>{group}</h2>{routes.filter(r=>i===0? !r[2].includes(':id'):r[2].includes(':id')).map(([id,label,,icon])=><a key={id} href={url(id,selected?.id)} className="nav-link" aria-current={route.id===id?'page':undefined}><span className="nav-icon" aria-hidden>{icon}</span>{label}</a>)}</nav>)}<nav aria-label="Etapa de lógica"><h2>Trabajo local</h2><a className="nav-link" href="#/local"><span className="nav-icon" aria-hidden>▣</span>Espacio local</a></nav></aside>
  <div className="workspace"><header className="top"><button className="button mobile" aria-controls="menu-principal" aria-expanded={open} onClick={()=>setOpen(!open)}>Menú</button><div className="crumb muted">{scoped?.name||'Estudio'} / {current[1]}</div><div className="row"><Badge tone="warn"><span className="status-dot" aria-hidden/>  Modo demostración</Badge><button className="button" onClick={()=>setOverlay('search')}>Buscar</button><button className="button" onClick={()=>setOverlay('notifications')}>Avisos</button><a className="button" href={url('11')}>Ajustes</a></div></header>
  <main id="contenido" className="main" tabIndex={-1}><p className="eyebrow">Espacio de trabajo · UI-{route.id}</p><h1>{route.missing?'Vista no encontrada':current[1]}</h1><p className="muted">{help[route.id]}</p>{page}</main>
  <footer className="statusbar muted">Demostración · Sin conexiones externas{selected&&<> · {getStatus(selected,state)} · <a href={url('05',selected.id)}>Ver ejecución</a></>}</footer></div></div>

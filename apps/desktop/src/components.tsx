@@ -8,10 +8,10 @@ export function Modal({title,children,close}:{title:string;children:ReactNode;cl
  return <dialog ref={ref} aria-labelledby="modal-title" onCancel={e=>{e.preventDefault();close();}}><div className="row" style={{justifyContent:'space-between'}}><h2 id="modal-title">{title}</h2><button type="button" className="button" onClick={close}>Cerrar</button></div>{children}</dialog>;
 }
 export function Card({title,children}:{title:string;children:ReactNode}){return <section className="card"><h2>{title}</h2>{children}</section>}
-export function Field({label,value,onChange,multi=false,hint,error}:{label:string;value:string;onChange:(v:string)=>void;multi?:boolean;hint?:string;error?:string}){
+export function Field({label,value,onChange,multi=false,hint,error,maxLength}:{label:string;value:string;onChange:(v:string)=>void;multi?:boolean;hint?:string;error?:string;maxLength?:number}){
  const id='field-'+label.toLowerCase().replace(/[^a-z0-9]/g,'-');
- const shared={id,value,onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>onChange(e.currentTarget.value),'aria-invalid':!!error,'aria-describedby':hint||error?id+'-hint':undefined};
- return <label className="field" htmlFor={id}>{label}{multi?<textarea {...shared}/>:<input {...shared}/ >}{(hint||error)&&<small className={error?'bad':undefined} id={id+'-hint'}>{error||hint}</small>}</label>;
+ const shared={id,value,maxLength,'aria-labelledby':id+'-label',onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>onChange(e.currentTarget.value),'aria-invalid':!!error,'aria-describedby':hint||error?id+'-hint':undefined};
+ return <label className="field" htmlFor={id}><span id={id+"-label"}>{label}</span>{multi?<textarea {...shared}/>:<input {...shared}/ >}{(hint||error)&&<small className={error?'bad':undefined} id={id+'-hint'}>{error||hint}</small>}</label>;
 }
 export function Badge({children,tone=''}:{children:ReactNode;tone?:string}){return <span className={'badge '+tone}>{children}</span>}
 export function Notice({children,error=false}:{children:ReactNode;error?:boolean}){return <p className={'banner'+(error?' bad':'')} role={error?'alert':'status'}>{children}</p>}
