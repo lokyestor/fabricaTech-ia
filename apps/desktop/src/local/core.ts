@@ -1,0 +1,76 @@
+export const platforms=['Web','Móvil','Escritorio'] as const;
+export type Platform=typeof platforms[number];
+export type Brief={name:string;idea:string;audience:string;requirements:string;platform:Platform};
+export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief};
+export type LocalDraft={schema:1;revision:number;brief:Brief};
+export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
+export type FailureCode='INVALID'|'CONFLICT'|'UNAVAILABLE'|'CORRUPT';
+export class LocalFailure extends Error {
+ readonly code:FailureCode;
+ constructor(code:FailureCode,message:string){super(message);this.name='LocalFailure';this.code=code;}
+}
+export const emptyBrief:Brief={name:'',idea:'',audience:'',requirements:'',platform:'Web'};
+export const makeState=():LocalState=>({schema:1,draft:{schema:1,revision:0,brief:{...emptyBrief}},projects:[]});
+export const maxLength={name:100,idea:4000,audience:500,requirements:8000} as const;
+const fields=['name','idea','audience','requirements'] as const;
+const isObject=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
+const rev=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+export function parseBrief(value:unknown,complete=false):Brief {
+ if(!isObject(value))throw new LocalFailure('INVALID','La definición del proyecto no es válida.');
+ const brief={...emptyBrief};
+ for(const key of fields){const v=value[key];if(typeof v!=='string'||v.length>maxLength[key])throw new LocalFailure('INVALID','Revisa el formato y la longitud de los campos.');brief[key]=v.trim();}
+ const target=value.platform;
+ if(!platforms.some(p=>p===target))throw new LocalFailure('INVALID','Selecciona una plataforma válida.');
+ brief.platform=target as Platform;
+ if(complete&&fields.some(key=>!brief[key]))throw new LocalFailure('INVALID','Completa nombre, idea, público y funciones antes de guardar el proyecto.');
+ return brief;
+}
+export function readState(x:unknown):LocalState {
+ if(x===undefined)return makeState();
+ try{
+  if(!isObject(x)||x.schema!==1||!isObject(x.draft)||x.draft.schema!==1||!rev(x.draft.revision)||!Array.isArray(x.projects))throw Error();
+  const draft:LocalDraft={schema:1,revision:x.draft.revision,brief:parseBrief(x.draft.brief)};
+  const ids=new Set<string>();
+  const projects=x.projects.map((p):LocalProject=>{
+   if(!isObject(p)||p.schema!==1||typeof p.id!=='string'||!/^local-[a-f0-9-]{36}$/.test(p.id)||ids.has(p.id)
+    ||!rev(p.revision)||p.revision===0||typeof p.createdAt!=='string'||typeof p.updatedAt!=='string'
+    ||!Number.isFinite(Date.parse(p.createdAt))||!Number.isFinite(Date.parse(p.updatedAt))||Date.parse(p.updatedAt)<Date.parse(p.createdAt))throw Error();
+   ids.add(p.id);return {schema:1,id:p.id,revision:p.revision,createdAt:p.createdAt,updatedAt:p.updatedAt,brief:parseBrief(p.brief,true)};
+  });
+  return {schema:1,draft,projects};
+ }catch{throw new LocalFailure('CORRUPT','Los datos guardados no coinciden con esta versión. No se sobrescribieron.');}
+}
+export type Command=
+ |{type:'draft.save';brief:Brief;expected:number}
+ |{type:'project.create';brief:Brief;expected:number;id:string;time:string}
+ |{type:'project.update';brief:Brief;expected:number;id:string;time:string};
+export type Outcome={state:LocalState;project?:LocalProject};
+function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
+export function applyCommand(s:LocalState,command:Command):Outcome {
+ switch(command.type){
+ case 'draft.save':{
+  match(s.draft.revision,command.expected);
+  const brief=parseBrief(command.brief);
+  return {state:{...s,draft:{schema:1,revision:s.draft.revision+1,brief}}};
+ }
+ case 'project.create':{
+  match(s.draft.revision,command.expected);
+  if(!/^local-[a-f0-9-]{36}$/.test(command.id)||!Number.isFinite(Date.parse(command.time))||s.projects.some(p=>p.id===command.id))throw new LocalFailure('INVALID','No se pudo generar un identificador único.');
+  const brief=parseBrief(command.brief,true);
+  const project:LocalProject={schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief};
+  return {state:{schema:1,projects:[project,...s.projects],draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
+ }
+ case 'project.update':{
+  const current=s.projects.find(p=>p.id===command.id);
+  if(!current)throw new LocalFailure('INVALID','El proyecto no existe en este perfil.');
+  match(current.revision,command.expected);
+  const brief=parseBrief(command.brief,true);
+  if(JSON.stringify(current.brief)===JSON.stringify(brief))return {state:s,project:current};
+  if(!Number.isFinite(Date.parse(command.time)))throw new LocalFailure('INVALID','La fecha de actualización no es válida.');
+  const updatedAt=Date.parse(command.time)<Date.parse(current.updatedAt)?current.updatedAt:command.time;
+  const project:LocalProject={...current,brief,updatedAt,revision:current.revision+1};
+  return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
+ }
+ }
+}
+export interface ProjectStorage {read():Promise<LocalState>;dispatch(command:Command):Promise<Outcome>;}
