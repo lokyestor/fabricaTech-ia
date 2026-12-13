@@ -31,3 +31,8 @@ test('no se reemplazan registros incompatibles ni se guardan campos extra',()=>{
  const out=applyCommand(makeState(),{type:'draft.save',expected:0,brief:{...brief,privateKey:'no guardar'} as typeof brief});
  assert.equal('privateKey' in out.state.draft.brief,false);
 });
+test('recuperar una copia no borra ni consume el borrador actual',()=>{
+ const state=applyCommand(makeState(),{type:'draft.save',expected:0,brief:{...emptyBrief,name:'Mi borrador aún abierto'}}).state;
+ const restored=applyCommand(state,{type:'project.import',brief,id,time});
+ assert.deepEqual(restored.state.draft,state.draft);assert.equal(restored.state.projects.length,1);
+});

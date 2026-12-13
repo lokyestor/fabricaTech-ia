@@ -21,3 +21,25 @@ TypeScript y Vite compilaron; 11 pruebas unitarias y 20 de navegador pasaron.
 El recorrido Chromium cubre validación, recuperación tras recarga, apertura en otra
 pestaña, revisión en conflicto, almacenamiento no disponible, aislamiento del modo
 demo y auditoría automática de la vista local. No se certificó el host Windows.
+
+## Copia recuperable por carpeta o JSON
+Desde el detalle de un proyecto guardado se puede crear una copia individual.
+En navegadores con selector de carpetas, el usuario concede el acceso y se
+crea un JSON nuevo en `.assembler`; cada copia tiene nombre propio y se vuelve
+a leer antes de informarla como guardada. También se puede descargar el JSON
+sin permiso de carpeta. El archivo contiene la definición visible del proyecto,
+en texto plano, no un repositorio, archivos del equipo ni credenciales.
+
+**Recuperar una copia** valida el esquema, el tamaño y SHA-256 antes de mostrar
+una vista previa. SHA-256 aquí detecta alteraciones accidentales, no verifica
+quién creó el archivo. Confirmar la recuperación crea un proyecto local nuevo;
+no reemplaza ningún proyecto ni consume el borrador activo. La revisión original
+aparece en la vista previa. El proyecto nuevo comienza su propia revisión 1.
+
+El selector de carpetas del sistema operativo depende del navegador y se prueba
+con un selector de prueba y archivos reales en OPFS. La descarga e importación
+de JSON se verifican en Chromium. **No es todavía el selector nativo de Tauri**.
+
+Verificación de respaldo: 14 pruebas unitarias y 23 casos de Chromium aprobados,
+incluida una copia JSON descargada y recuperada, dos copias independientes en
+carpeta OPFS, conservación del borrador y rechazo de copias inválidas.

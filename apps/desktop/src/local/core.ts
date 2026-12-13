@@ -43,6 +43,7 @@ export function readState(x:unknown):LocalState {
 export type Command=
  |{type:'draft.save';brief:Brief;expected:number}
  |{type:'project.create';brief:Brief;expected:number;id:string;time:string}
+ |{type:'project.import';brief:Brief;id:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string};
 export type Outcome={state:LocalState;project?:LocalProject};
 function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
@@ -53,12 +54,13 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   const brief=parseBrief(command.brief);
   return {state:{...s,draft:{schema:1,revision:s.draft.revision+1,brief}}};
  }
+ case 'project.import':
  case 'project.create':{
-  match(s.draft.revision,command.expected);
+  if(command.type==='project.create')match(s.draft.revision,command.expected);
   if(!/^local-[a-f0-9-]{36}$/.test(command.id)||!Number.isFinite(Date.parse(command.time))||s.projects.some(p=>p.id===command.id))throw new LocalFailure('INVALID','No se pudo generar un identificador único.');
   const brief=parseBrief(command.brief,true);
   const project:LocalProject={schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief};
-  return {state:{schema:1,projects:[project,...s.projects],draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
+  return {state:{schema:1,projects:[project,...s.projects],draft:command.type==='project.import'?s.draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
  }
  case 'project.update':{
   const current=s.projects.find(p=>p.id===command.id);

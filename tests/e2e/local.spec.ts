@@ -20,7 +20,7 @@ test('guardar borrador, reabrirlo, crear y revisar un proyecto sin salir del nav
  await page.reload();
  await expect(page.getByRole('textbox',{name:'Nombre',exact:true})).toHaveValue('Borrador local');
  await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Catálogo de prueba',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
  const second=await context.newPage();
  await second.goto('/#/local');await expect(second.getByRole('link',{name:'Abrir proyecto: Catálogo de prueba'})).toBeVisible();
  await expect(second.getByText('Borrador guardado',{exact:true})).toHaveCount(0);
@@ -31,7 +31,7 @@ test('guardar borrador, reabrirlo, crear y revisar un proyecto sin salir del nav
  expect(external).toEqual([]);
 });
 test('dos pestañas no sobrescriben silenciosamente la misma revisión',async({page,context})=>{
- await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();await expect(page.getByRole('heading',{name:'Catálogo de prueba',exact:true})).toBeVisible();
+ await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
  const other=await context.newPage();
  await other.goto(page.url());
  for(const p of [page,other])await p.getByRole('button',{name:'Editar proyecto',exact:true}).click();
@@ -56,10 +56,46 @@ test('una falla de almacenamiento no muestra un guardado exitoso',async({page})=
 });
 test('espacio local visible a 800 px, captura y auditoría automática',async({page},testInfo)=>{
  await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Catálogo de prueba',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
  await page.screenshot({path:testInfo.outputPath('espacio-local-proyecto.png'),fullPage:true});
  await page.setViewportSize({width:800,height:768});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  const result=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
  expect(result.violations.map(x=>[x.id,x.nodes.map(n=>n.target)])).toEqual([]);
+});
+
+test('exportar y recuperar un JSON de respaldo conserva el borrador activo',async({page},testInfo)=>{
+ await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
+ const download=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Descargar copia JSON'}).click();
+ const file=testInfo.outputPath('copia.json');await (await download).saveAs(file);
+ await page.getByRole('link',{name:'Crear proyecto local',exact:true}).click();await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Mi borrador sin perder');
+ await page.getByRole('button',{name:'Guardar borrador local'}).click();await expect(page.getByText('Borrador guardado en este navegador.')).toBeVisible();
+ await page.getByRole('link',{name:'Mis proyectos locales',exact:true}).click();await page.getByRole('button',{name:'Recuperar una copia'}).click();
+ const dialog=page.getByRole('dialog');await dialog.getByLabel('Archivo de respaldo JSON').setInputFiles(file);
+ await expect(dialog).toContainText('Revisión original: 1');await dialog.getByRole('button',{name:'Recuperar como proyecto nuevo'}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
+ await page.getByRole('link',{name:'Mis proyectos locales',exact:true}).click();await expect(page.getByRole('link',{name:'Abrir proyecto: Catálogo de prueba'})).toHaveCount(2);
+ await expect(page.getByText('Mi borrador sin perder',{exact:true})).toBeVisible();
+});
+test('copias por carpeta usan archivos separados y la recuperación pide confirmación',async({page})=>{
+ // Solo se sustituye el selector nativo: el navegador escribe y lee archivos OPFS reales.
+ await page.addInitScript(()=>Object.defineProperty(window,'showDirectoryPicker',{value:()=>navigator.storage.getDirectory()}));
+ await page.goto('/#/local/crear');await fillBrief(page);await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
+ const save=page.getByRole('button',{name:'Guardar copia en carpeta'});
+ await save.click();await expect(page.getByText(/Copia guardada y verificada/)).toBeVisible();
+ await save.click();await expect(page.getByText(/Copia guardada y verificada/)).toBeVisible();
+ await page.getByRole('link',{name:'Mis proyectos locales',exact:true}).click();await page.getByRole('button',{name:'Recuperar una copia'}).click();
+ const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'Elegir carpeta de respaldo'}).click();
+ const entries=dialog.getByRole('button',{name:/^checkpoint-/});await expect(entries).toHaveCount(2);
+ await entries.first().click();await expect(dialog).toContainText('Catálogo de prueba');
+ await expect(page.getByRole('link',{name:'Abrir proyecto: Catálogo de prueba'})).toHaveCount(1);
+ await dialog.getByRole('button',{name:'Recuperar como proyecto nuevo'}).click();await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
+});
+test('un archivo de respaldo inválido no habilita la recuperación',async({page})=>{
+ await page.goto('/#/local');await page.getByRole('button',{name:'Recuperar una copia'}).click();const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Archivo de respaldo JSON').setInputFiles({name:'invalido.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+ await expect(dialog.getByRole('alert')).toContainText('formato válido');await expect(dialog.getByRole('button',{name:'Recuperar como proyecto nuevo'})).toHaveCount(0);
 });
