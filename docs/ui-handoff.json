@@ -124,7 +124,8 @@
       "mock_adapter": "createMockGateway",
       "pending_real_adapter": true,
       "visual_snapshot_ids": [
-        "07-calidad-800.png"
+        "07-calidad-800.png",
+        "07-calidad-escritorio.png"
       ],
       "test_ids": [
         "FL-04",

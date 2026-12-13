@@ -36,7 +36,10 @@ test('capturas de revisión de escritorio y espacio reducido',async({page},testI
  await page.getByLabel('Tema').selectOption('Oscuro');
  await page.goto('/#/proyecto/tienda/ejecuciones');
  await page.screenshot({path:testInfo.outputPath('05-ejecuciones-oscuro.png'),fullPage:true});
- await page.setViewportSize({width:800,height:768});
+ await page.getByRole('link',{name:'Ajustes',exact:true}).click();
+ await page.getByLabel('Tema').selectOption('Claro');
  await page.goto('/#/proyecto/tienda/calidad');
+ await page.screenshot({path:testInfo.outputPath('07-calidad-escritorio.png'),fullPage:true});
+ await page.setViewportSize({width:800,height:768});
  await page.screenshot({path:testInfo.outputPath('07-calidad-800.png'),fullPage:true});
 });

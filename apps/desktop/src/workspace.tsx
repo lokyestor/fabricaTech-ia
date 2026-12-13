@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Badge,Card,Field,Modal,Notice,Tabs} from './components';
 import {gateway,projectStatus,releaseGate,type Project,type State} from './demo';
 import {url} from './projects';
@@ -21,10 +21,53 @@ export function Changes({p,state,tab,setTab}:ViewProps){
  </section></>;
 }
 export function Quality({p,state,tab,setTab}:ViewProps){
- const items=['Pruebas','Seguridad','Políticas','Actividad'];const [evidence,setEvidence]=useState(false);
- return <>{state.blocked[p.id]&&<Notice error>No se puede publicar esta versión: hay una comprobación crítica fallida.</Notice>}<Tabs items={items} active={tab} onChange={setTab} id="calidad"/><section role="tabpanel" id="calidad-panel" aria-labelledby={'calidad-tab-'+items.indexOf(tab)}><Card title={tab}>
- {tab==='Pruebas'||tab==='Seguridad'?state.blocked[p.id]?<><Badge tone="bad">Bloqueo crítico simulado</Badge><p>DEMO-Q01 · Evidencia insuficiente para confirmar el control de acceso.</p><button className="button" onClick={()=>setEvidence(true)}>Ver evidencia</button></>:<p>No se han ejecutado comprobaciones. Falta evidencia.</p>:tab==='Políticas'?<p>Controles internos de ejemplo. Este informe no constituye una certificación.</p>:<p>Registro ficticio · comprobaciones consultadas para {p.name}.</p>}
- </Card></section>{evidence&&<Modal title="Evidencia DEMO-Q01" close={()=>setEvidence(false)}><p>El escenario no cuenta con evidencia aprobada del control. No se ejecutó ningún escaneo real.</p><button className="button" onClick={()=>{gateway.resolveFixture(p.id);setEvidence(false)}}>Simular resolver hallazgo</button></Modal>}</>;
+ const items=['Pruebas','Seguridad','Políticas','Actividad'];
+ const [evidence,setEvidence]=useState(false);
+ const blocked=Boolean(state.blocked[p.id]);
+ const nextHeading=useRef<HTMLHeadingElement>(null);
+ const restoringFocus=useRef(false);
+ useEffect(()=>{if(!evidence&&restoringFocus.current){restoringFocus.current=false;nextHeading.current?.focus();}},[evidence]);
+ const next=blocked?'Revisar el control de acceso':'Completar las comprobaciones';
+ return <div className="quality">
+  <section className="quality-summary" aria-label="Estado de la entrega">
+   <span className={'quality-symbol '+(blocked?'bad':'warn')} aria-hidden>{blocked?'!':'…'}</span>
+   <div>
+    <p className="eyebrow">Estado de la entrega</p>
+    <h2>{blocked?'Entrega bloqueada':'Pendiente de validación'}</h2>
+    <p>{blocked?'Falta confirmar que solo las personas autorizadas puedan acceder.':'No hay comprobaciones verificadas suficientes para publicar.'}</p>
+   </div>
+   <Badge tone={blocked?'bad':'warn'}>{blocked?'1 bloqueo crítico':'0 bloqueos activos en el ejemplo'}</Badge>
+  </section>
+  <Tabs items={items} active={tab} onChange={setTab} id="calidad"/>
+  <section className="quality-layout" role="tabpanel" id="calidad-panel" aria-labelledby={'calidad-tab-'+items.indexOf(tab)}>
+   <div>
+   {tab==='Pruebas'&&<Card title="Comprobaciones">
+     <p className="muted">Revisa primero lo que impide publicar.</p>
+     <ul className="quality-list">
+      {blocked&&<li><div><strong>Control de acceso</strong><p>Falta evidencia de que se respetan los permisos.</p></div><Badge tone="bad">Bloqueado</Badge></li>}
+      <li><div><strong>Validación de la versión</strong><p>No se han ejecutado comprobaciones reales.</p></div><Badge tone="warn">Pendiente</Badge></li>
+     </ul>
+   </Card>}
+   {tab==='Seguridad'&&<Card title="Hallazgos de seguridad">
+    {blocked?<ul className="quality-list"><li><div><strong>Control de acceso</strong><p>Este ejemplo no acredita que los permisos funcionen como se espera.</p></div><Badge tone="bad">Crítico</Badge></li></ul>:<p>No hay hallazgos activos en este escenario. No se ejecutó ningún escaneo real.</p>}
+   </Card>}
+   {tab==='Políticas'&&<Card title="Reglas antes de publicar"><ul className="quiet-list"><li>Una comprobación crítica sin validar bloquea la entrega.</li><li>Resolver un hallazgo no reemplaza la evidencia de las pruebas.</li></ul><p className="muted">Son reglas de ejemplo, no una certificación.</p></Card>}
+   {tab==='Actividad'&&<Card title="Registro de revisión"><p><strong>{p.name}</strong> · Demostración</p><p>{blocked?'Hay un hallazgo de ejemplo pendiente de revisión.':'No hay hallazgos activos en el escenario; falta validar la versión.'}</p></Card>}
+   </div>
+   <section className="quality-next card" aria-label="Siguiente paso">
+    <p className="eyebrow">Siguiente paso</p><h2 ref={nextHeading} tabIndex={-1}>{next}</h2>
+    <p>{blocked?'Abre la evidencia para ver qué falta y por qué detiene la entrega.':'Consulta qué evidencia falta antes de considerar lista la entrega.'}</p>
+    {blocked?<button className="button primary" onClick={()=>setEvidence(true)}>Ver evidencia</button>:<a className="button" href={url('08',p.id)}>Ver estado de la entrega</a>}
+   </section>
+  </section>
+  {evidence&&<Modal title="Evidencia del control de acceso" close={()=>setEvidence(false)}>
+   <Badge tone="bad">Bloqueo crítico de ejemplo</Badge>
+   <p className="spacer"><strong>Qué falta:</strong> un resultado que confirme que el acceso se limita a personas autorizadas.</p>
+   <p><strong>Efecto:</strong> la versión no se puede publicar.</p>
+   <details><summary>Detalles técnicos</summary><p><code>DEMO-Q01</code> · Evidencia ficticia. No se ejecutó ningún escaneo.</p></details>
+   <div className="spacer"><button className="button" onClick={()=>{restoringFocus.current=true;gateway.resolveFixture(p.id);setEvidence(false)}}>Simular resolver hallazgo</button></div>
+  </Modal>}
+ </div>;
 }
 export function Releases({p,state,tab,setTab}:ViewProps){
  const items=['Publicar','Portabilidad'];const [kind,setKind]=useState('Solo ejecutar'),[destination,setDestination]=useState('Carpeta de ejemplo'),[shown,setShown]=useState(false);const gate=releaseGate(state,p.id);

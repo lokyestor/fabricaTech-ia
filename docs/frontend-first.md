@@ -42,3 +42,9 @@ Si ya existe un Chromium compatible, usa la variable de entorno `CHROMIUM_PATH` 
 - Pruebas unitarias: 6 PASS.
 - Chromium con distribución local: 15 casos PASS, incluyendo nueve flujos, 11 rutas verificadas en cada uno de cinco anchos, inspección axe de las 11 vistas iniciales y Ajustes oscuro, teclado y escala 200 %.
 - Se generaron cuatro capturas para revisión. No se probaron un instalador Windows, el host Tauri, todos los estados visuales, un lector de pantalla ni una sesión de usabilidad con otra persona. El gate de aprobación visual y conexión del núcleo sigue abierto.
+
+### Revisión visual de Calidad
+
+Tras la primera revisión, UI-07 separa el estado de la entrega, la lista de comprobaciones y un único siguiente paso. La evidencia técnica se abre bajo demanda. Se mantiene el bloqueo de publicación cuando falta evidencia, incluso al resolver el hallazgo ficticio.
+
+Resultado de la revisión de Calidad: 6 pruebas unitarias y 16 de navegador aprobadas, incluida la prueba de foco al cerrar la evidencia tras resolver el hallazgo simulado.

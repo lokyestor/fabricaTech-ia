@@ -56,3 +56,22 @@ for(const width of [1920,1440,1280,1024,800])test('11 vistas sin overflow global
  for(const [id,label] of routes){await page.goto('/#'+routeFor(id));await expect(page.getByRole('heading',{level:1,name:label,exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label).toBe(true);}
  expect(external).toEqual([]);
 });
+
+test('Calidad destaca un siguiente paso y no confunde falta de evidencia con un aprobado',async({page})=>{
+ await page.goto('/#/proyecto/tienda/calidad');
+ const summary=page.getByRole('region',{name:'Estado de la entrega'});
+ const action=page.getByRole('region',{name:'Siguiente paso'});
+ await expect(summary).toContainText('Entrega bloqueada');
+ await expect(summary).toContainText('1 bloqueo crítico');
+ await expect(action.getByRole('button',{name:'Ver evidencia'})).toBeVisible();
+ await page.getByRole('tab',{name:'Seguridad'}).click();
+ await expect(page.getByRole('heading',{name:'Hallazgos de seguridad'})).toBeVisible();
+ await action.getByRole('button',{name:'Ver evidencia'}).click();
+ await expect(page.getByRole('dialog')).toContainText('la versión no se puede publicar');
+ await page.getByRole('button',{name:'Simular resolver hallazgo'}).click();
+ await expect(summary).toContainText('Pendiente de validación');
+ await expect(action.getByRole('heading',{name:'Completar las comprobaciones'})).toBeFocused();
+ await expect(action.getByRole('link',{name:'Ver estado de la entrega'})).toBeVisible();
+ await action.getByRole('link',{name:'Ver estado de la entrega'}).click();
+ await expect(page.getByRole('alert')).toContainText('falta evidencia');
+});

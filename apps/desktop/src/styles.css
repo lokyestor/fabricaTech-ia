@@ -8,3 +8,18 @@
 :root[data-motion=true] *, :root[data-motion=true] *::before,:root[data-motion=true] *::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}
 progress{accent-color:var(--blue);width:min(100%,22rem);display:block;margin:8px 0 16px}.nav-link,.brand{overflow-wrap:anywhere}.rail h2{overflow-wrap:anywhere}
 :root[style*="200%"] .shell{grid-template-columns:1fr}:root[style*="200%"] .rail{display:none}:root[style*="200%"] .rail.open{display:block}:root[style*="200%"] .mobile{display:inline-flex}
+
+/* Calidad: estado primero, un solo siguiente paso y detalles bajo demanda. */
+.quality-summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:start;padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.quality-summary h2{margin-bottom:.28em}
+.quality-summary p:last-child,.quality-list p{margin:0;color:var(--muted)}
+.quality-symbol{display:grid;place-items:center;background:var(--soft);border:1px solid var(--line);border-radius:10px;width:2.55rem;height:2.55rem;font-size:1.25rem;font-weight:800}
+.quality-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,290px);gap:18px;align-items:start}
+.quality-next{background:var(--surface);border-top:3px solid var(--blue)}
+.quality-list{margin:0;padding:0;list-style:none}
+.quality-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.quality-list li:last-child{padding-bottom:0}
+@media(max-width:1024px){.quality-layout{grid-template-columns:1fr}.quality-next{grid-row:1}}
+@media(max-width:850px){.quality-summary{grid-template-columns:auto minmax(0,1fr);gap:10px;padding:16px}.quality-summary>.badge{grid-column:2;justify-self:start}}
+:root[style*="200%"] .quality-layout,:root[style*="200%"] .quality-summary,:root[style*="200%"] .quality-list li{grid-template-columns:minmax(0,1fr)}
+:root[style*="200%"] .quality-summary>.badge{grid-column:auto;justify-self:start}
