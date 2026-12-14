@@ -75,3 +75,16 @@ Los respaldos nuevos conservan la referencia y esta versión también abre
 copias anteriores sin ella. Para abrir copias nuevas con referencia se
 necesita esta versión o una posterior compatible. Todavía no hay historial
 de fuentes anteriores ni parser DOCX/PDF.
+
+## Ficha de requisitos confirmada
+
+Cada línea no vacía de la definición guardada se presenta para revisión.
+Antes de confirmar, desmarca títulos y notas. Los requisitos seleccionados
+quedan asociados al identificador del proyecto y a su revisión; la ficha
+JSON conserva el número de línea de la definición guardada, no del
+documento original. No se usa IA ni se envía el texto.
+
+Cambiar una definición invalida la ficha; guardarla sin cambios no. La
+confirmación de una revisión no puede pisarse desde otra pestaña. Restaurar
+un respaldo crea otro proyecto y requiere su propia confirmación. La ficha
+no valida la calidad de los requisitos ni inicia la ejecución.

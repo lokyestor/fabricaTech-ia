@@ -1,3 +1,4 @@
+import {isSpecSelection,maxSpecRows,type SpecReview} from './spec.ts';
 export const platforms=['Web','Móvil','Escritorio'] as const;
 export type Platform=typeof platforms[number];
 export type RequirementsOrigin={name:string;sha256:string};
@@ -6,7 +7,7 @@ const hiddenOrPath=/[\/\\\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u20
 export function validSourceName(name:string):boolean{
  return name.length<=255&&/\.(txt|md)$/i.test(name)&&!hiddenOrPath.test(name);
 }
-export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief};
+export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
 export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
 export type FailureCode='INVALID'|'CONFLICT'|'UNAVAILABLE'|'CORRUPT';
@@ -47,7 +48,18 @@ export function readState(x:unknown):LocalState {
    if(!isObject(p)||p.schema!==1||typeof p.id!=='string'||!/^local-[a-f0-9-]{36}$/.test(p.id)||ids.has(p.id)
     ||!rev(p.revision)||p.revision===0||typeof p.createdAt!=='string'||typeof p.updatedAt!=='string'
     ||!Number.isFinite(Date.parse(p.createdAt))||!Number.isFinite(Date.parse(p.updatedAt))||Date.parse(p.updatedAt)<Date.parse(p.createdAt))throw Error();
-   ids.add(p.id);return {schema:1,id:p.id,revision:p.revision,createdAt:p.createdAt,updatedAt:p.updatedAt,brief:parseBrief(p.brief,true)};
+   const brief=parseBrief(p.brief,true);
+   const project:LocalProject={schema:1,id:p.id,revision:p.revision,createdAt:p.createdAt,updatedAt:p.updatedAt,brief};
+   const review=p.specReview;
+   if(review!==undefined){
+    if(!isObject(review)||review.schema!==1||!rev(review.revision)||review.revision<1||review.revision>p.revision
+     ||typeof review.confirmedAt!=='string'||!Number.isFinite(Date.parse(review.confirmedAt))
+     ||!Array.isArray(review.lines)||!review.lines.length||review.lines.length>maxSpecRows
+     ||!review.lines.every((l,i,a)=>typeof l==='number'&&Number.isSafeInteger(l)&&l>=1&&l<=maxLength.requirements&&(i===0||a[i-1]<l))
+     ||(review.revision===p.revision&&!isSpecSelection(brief.requirements,review.lines)))throw Error();
+    project.specReview={schema:1,revision:review.revision,confirmedAt:review.confirmedAt,lines:[...review.lines]};
+   }
+   ids.add(p.id);return project;
   });
   return {schema:1,draft,projects};
  }catch{throw new LocalFailure('CORRUPT','Los datos guardados no coinciden con esta versión. No se sobrescribieron.');}
@@ -56,7 +68,8 @@ export type Command=
  |{type:'draft.save';brief:Brief;expected:number}
  |{type:'project.create';brief:Brief;expected:number;id:string;time:string}
  |{type:'project.import';brief:Brief;id:string;time:string}
- |{type:'project.update';brief:Brief;expected:number;id:string;time:string};
+ |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
+ |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string};
 export type Outcome={state:LocalState;project?:LocalProject};
 function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
 export function applyCommand(s:LocalState,command:Command):Outcome {
@@ -73,6 +86,19 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   const brief=parseBrief(command.brief,true);
   const project:LocalProject={schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief};
   return {state:{schema:1,projects:[project,...s.projects],draft:command.type==='project.import'?s.draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
+ }
+ case 'spec.confirm':{
+  const current=s.projects.find(p=>p.id===command.id);
+  if(!current)throw new LocalFailure('INVALID','El proyecto no existe en este perfil.');
+  match(current.revision,command.expected);
+  if(!Array.isArray(command.lines)||!isSpecSelection(current.brief.requirements,command.lines)||!Number.isFinite(Date.parse(command.time)))
+   throw new LocalFailure('INVALID','Selecciona al menos un requisito válido antes de confirmar.');
+  if(current.specReview?.revision===current.revision){
+   if(JSON.stringify(current.specReview.lines)===JSON.stringify(command.lines))return {state:s,project:current};
+   throw new LocalFailure('CONFLICT','Esta revisión ya tiene una ficha confirmada. Ábrela de nuevo para verla.');
+  }
+  const project:LocalProject={...current,specReview:{schema:1,revision:current.revision,confirmedAt:command.time,lines:[...command.lines]}};
+  return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  case 'project.update':{
   const current=s.projects.find(p=>p.id===command.id);

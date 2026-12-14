@@ -1,0 +1,30 @@
+# Avance verificable de FábricaTech
+
+Referencia: especificación v1.7, capítulos 32, 33 y 44. La rama de
+desarrollo es `doty/interfaz-primero`; `main` conserva solo el README
+hasta una instrucción distinta. No se publica la especificación original.
+
+**Meta intermedia:** cerrar el equivalente de 16 de las 32 fases
+numeradas. El conteo de fases es una guía de seguimiento, no una
+estimación de esfuerzo ni cobertura de las fases adicionales del
+capítulo 32.2. Una fase parcial no se cuenta como terminada. Las
+pantallas de demostración prueban el flujo visual, no sus motores.
+
+| Fases | Estado actual | Evidencia o condición de cierre pendiente |
+|---|---|---|
+| Interfaz, capítulo 44 | Prototipo verificable | 11 vistas, escenarios simulados y regresión en Chromium; quedan adaptadores reales. |
+| 0: base técnica | Parcial | App Tauri/Rust y React/TS, build Windows y contratos locales; faltan configuración, registro de eventos y ubicación de workspace persistente. |
+| 1: ciclo local | Parcial | Crear, guardar, reabrir, editar y recuperar respaldos; faltan workspace vinculado, estados completos, manifiesto y checkpoints Git por proyecto. |
+| 2: requisitos | Parcial | TXT y Markdown trazables; ficha selectiva confirmable, reabrible y exportable. Faltan DOCX/PDF, normalización y política de proyecto, y trazabilidad completa por requisito. |
+| 3–7: base de integración y primera receta | Pendiente | No cuentan los conectores ni builds simulados; falta un flujo de referencia real y repetible. |
+| 8–15: controles, cambios, datos, portabilidad y diseño | Pendiente | Las vistas simuladas y respaldos locales no equivalen a controles, cápsulas o adaptadores certificados. |
+| 16–31 y fases adicionales | Pendiente | Sujetas a sus pruebas de aceptación, permisos y límites respectivos. |
+
+Orden inmediato: cerrar revisión de requisitos y entradas documentales;
+terminar el ciclo de workspace y su recuperación; integrar una primera
+ruta de trabajo de referencia. No habilitar ejecución, infraestructura,
+credenciales ni acciones externas solo porque se dibujaron en la interfaz.
+
+Cada avance debe tener pruebas de su resultado y de regresión, documentación
+del alcance y commit identificable. Una compilación x64 automatizada no
+sustituye una prueba manual del ejecutable y sus diálogos en Windows.

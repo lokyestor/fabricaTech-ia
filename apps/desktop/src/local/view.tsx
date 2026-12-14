@@ -6,6 +6,7 @@ import {BackupActions,RestoreDialog} from './backup-view';
 import {desktopHost} from './native';
 import {RequirementsImport} from './requirements-import-view';
 import {requirementsHash} from './requirements-import';
+import {LocalSpec} from './spec-view';
 import './view.css';
 function RequirementsOriginNote({brief,remove}:{brief:Brief;remove?:()=>void}){
  const {requirements,requirementsOrigin:origin}=brief;
@@ -55,7 +56,7 @@ function LocalProjectView({project,update}:{project:LocalProject;update:(s:Local
  const showDate=(x:string)=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short'}).format(new Date(x));
  if(editing)return <LocalEditor title="Editar proyecto local" initial={project.brief} revision={project.revision} project={project} update={update} done={()=>setEditing(false)}/>;
  return <><h1>{project.brief.name}</h1><div className="local-detail"><Card title="Definición guardada"><dl><dt>Qué quieres crear</dt><dd>{project.brief.idea}</dd><dt>Quién lo usará</dt><dd>{project.brief.audience}</dd><dt>Qué debe hacer</dt><dd>{project.brief.requirements}<RequirementsOriginNote brief={project.brief}/></dd><dt>Plataforma</dt><dd>{project.brief.platform}</dd></dl><button className="button primary" onClick={()=>setEditing(true)}>Editar proyecto</button></Card>
- <Card title="Estado y revisión"><Badge>En preparación</Badge><dl><dt>Revisión actual</dt><dd>{project.revision}</dd><dt>Último guardado</dt><dd>{showDate(project.updatedAt)}</dd></dl><p>No hay ejecución ni repositorio de proyecto inicializados.</p><BackupActions project={project}/></Card></div></>;
+ <Card title="Estado y revisión"><Badge>En preparación</Badge><dl><dt>Revisión actual</dt><dd>{project.revision}</dd><dt>Último guardado</dt><dd>{showDate(project.updatedAt)}</dd></dl><p>No hay ejecución ni repositorio de proyecto inicializados.</p><BackupActions project={project}/></Card></div><LocalSpec project={project} update={update}/></>;
 }
 function LocalEditor({title,initial,revision,project,update,done}:{title:string;initial:Brief;revision:number;project?:LocalProject;update:(s:LocalState)=>void;done?:()=>void}){
  const [brief,setBrief]=useState({...emptyBrief,...initial}),[baseRevision,setBaseRevision]=useState(revision),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[conflict,setConflict]=useState<{state:LocalState;current:Brief;revision:number}|null>(null);

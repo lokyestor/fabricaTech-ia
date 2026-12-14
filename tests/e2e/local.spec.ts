@@ -208,3 +208,34 @@ test('importar requisitos previsualiza texto literal y exige guardar para persis
  await expect(definition).toBeVisible();
  await expect(page.getByText('catalogo.md',{exact:true})).toHaveCount(0);
 });
+
+test('ficha de requisitos seleccionable y reabrible; un cambio exige reconfirmación',async({page})=>{
+ await page.goto('/#/local/crear');await fillBrief(page,'Proyecto con ficha');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Notas\n\nConsultar existencias\nVer productos');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ const dialog=page.getByRole('dialog',{name:'Confirmar requisitos'});
+ await dialog.getByRole('checkbox',{name:/Línea 1: Notas/}).uncheck();
+ await dialog.getByRole('button',{name:'Confirmar 2 requisitos'}).click();
+ await expect(page.getByText('Confirmada para la revisión 1')).toBeVisible();
+ await page.reload();
+ await page.getByText('Ver 2 requisitos confirmados').click();
+ await expect(page.getByText('REQ-R1-L3',{exact:true})).toBeVisible();
+ await expect(page.getByText('REQ-R1-L1',{exact:true})).toHaveCount(0);
+ const downloadEvent=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Descargar ficha JSON'}).click();
+ const download=await downloadEvent;
+ expect(download.suggestedFilename()).toMatch(/^ProjectSpec-local-.*-r1\.json$/);
+ const stream=await download.createReadStream();
+ let raw='';
+ for await(const chunk of stream)raw+=chunk.toString();
+ expect(JSON.parse(raw).requirements.map((r:{text:string})=>r.text)).toEqual(['Consultar existencias','Ver productos']);
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Consultar existencias actualizadas');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(page.getByText('Necesita reconfirmación')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Descargar ficha JSON'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await dialog.getByRole('button',{name:'Confirmar 1 requisito'}).click();
+ await expect(page.getByText('Confirmada para la revisión 2')).toBeVisible();
+});
