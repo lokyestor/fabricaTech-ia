@@ -13,3 +13,5 @@
 .local-copy-change{margin:.4rem 0}
 .local-copy-change summary{cursor:pointer;font-weight:650;line-height:1.7}
 .local-copy-change dl{margin:.5rem 0 .8rem 1rem}
+
+.local-requirements-preview{max-height:36vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.7rem;border:1px solid var(--line);border-radius:8px;line-height:1.5}

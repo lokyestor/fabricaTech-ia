@@ -52,3 +52,15 @@ cada campo distinto. El número de revisión nunca sustituye esa comparación.
 Si no hay coincidencia o no fue posible leer el almacenamiento, la vista previa
 lo indica. No existe una acción de reemplazo: recuperar sigue creando un
 proyecto nuevo. La comparación tampoco acredita el origen del archivo.
+
+## Entrada local de requisitos TXT y Markdown
+En **Crear proyecto local** o **Editar proyecto**, usa **Cargar requisitos de
+archivo**. El archivo debe estar en UTF-8, medir hasta 32 KB y contener como
+máximo 8.000 caracteres de texto. Se normalizan los saltos de línea y se
+rechazan textos vacíos, caracteres de control y otras extensiones. Markdown
+se muestra como texto literal; los enlaces y etiquetas no se interpretan.
+
+La vista previa no modifica el formulario. Aplicarla copia el texto al campo de
+requisitos; si había texto, el botón indica que lo reemplazará en el formulario.
+No se escribe en IndexedDB hasta guardar. El nombre solo se muestra en la
+vista previa; todavía no hay historial de procedencia ni parser DOCX/PDF.

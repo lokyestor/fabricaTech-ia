@@ -4,6 +4,7 @@ import {emptyBrief,LocalFailure,maxLength,platforms,type Brief,type Command,type
 import {indexedProjects} from './indexed-db';
 import {BackupActions,RestoreDialog} from './backup-view';
 import {desktopHost} from './native';
+import {RequirementsImport} from './requirements-import-view';
 import './view.css';
 const base='#/local';
 const projectUrl=(id:string)=>base+'/proyecto/'+encodeURIComponent(id);
@@ -42,6 +43,7 @@ function LocalProjectView({project,update}:{project:LocalProject;update:(s:Local
 }
 function LocalEditor({title,initial,revision,project,update,done}:{title:string;initial:Brief;revision:number;project?:LocalProject;update:(s:LocalState)=>void;done?:()=>void}){
  const [brief,setBrief]=useState({...emptyBrief,...initial}),[baseRevision,setBaseRevision]=useState(revision),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[conflict,setConflict]=useState<{state:LocalState;current:Brief;revision:number}|null>(null);
+ const [importingRequirements,setImportingRequirements]=useState(false);
  async function run(type:Command['type']){
   if(busy)return;
   setBusy(true);setError('');setNotice('');
@@ -64,10 +66,10 @@ function LocalEditor({title,initial,revision,project,update,done}:{title:string;
   }finally{setBusy(false);}
  }
  const submit=(e:FormEvent)=>{e.preventDefault();void run(project?'project.update':'project.create');};
- return <><h1>{title}</h1><form className="card" onSubmit={submit}><fieldset className="local-form-fields" disabled={busy}><legend className="eyebrow">Definición</legend><BriefFields value={brief} onChange={setBrief}/></fieldset>
+ return <><h1>{title}</h1><form className="card" onSubmit={submit}><fieldset className="local-form-fields" disabled={busy}><legend className="eyebrow">Definición</legend><BriefFields value={brief} onChange={setBrief}/><button type="button" className="button" onClick={()=>setImportingRequirements(true)}>Cargar requisitos de archivo</button></fieldset>
  {error&&<Notice error>{error}</Notice>}{notice&&<Notice>{notice}</Notice>}
  <div className="row spacer">{!project&&<button type="button" className="button" disabled={busy} onClick={()=>void run('draft.save')}>Guardar borrador local</button>}{done&&<button type="button" disabled={busy} className="button" onClick={done}>Cancelar edición</button>}<button type="submit" className="button primary" disabled={busy}>{busy?'Guardando…':project?'Guardar cambios':'Guardar proyecto local'}</button></div>
- </form>{conflict&&<Modal title="Hay una revisión más reciente" close={()=>setConflict(null)}>
+ </form>{importingRequirements&&<RequirementsImport current={brief.requirements} close={()=>setImportingRequirements(false)} apply={source=>{setBrief(prev=>({...prev,requirements:source.text}));setError('');setNotice('Texto incorporado al formulario. Todavía no se ha guardado.');setImportingRequirements(false);}}/>}{conflict&&<Modal title="Hay una revisión más reciente" close={()=>setConflict(null)}>
  <p>Se guardó la revisión {conflict.revision} en otra pestaña. Puedes conservar tu edición sin guardarla o cargar la versión reciente; cargarla reemplaza solo lo que estabas editando en pantalla.</p>
  <dl>{(Object.keys(labels) as (keyof typeof labels)[]).map(k=><div key={k}><dt>{labels[k]} en la versión guardada</dt><dd>{conflict.current[k]||'Sin completar'}</dd></div>)}</dl>
  <div className="row"><button className="button" onClick={()=>setConflict(null)}>Conservar mi edición</button><button className="button primary" onClick={()=>{update(conflict.state);setBrief(conflict.current);setBaseRevision(conflict.revision);setError('');setNotice('Versión reciente cargada.');setConflict(null);}}>Cargar versión reciente</button></div></Modal>}</>;
