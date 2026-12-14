@@ -85,7 +85,7 @@ fn timestamp_shape(value: &str) -> bool {
 fn valid_origin(origin: &RequirementsOrigin) -> bool {
     let ext = origin.name.rsplit_once('.').map(|(_, ext)| ext);
     origin.name.encode_utf16().count() <= 255
-        && ext.is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("docx"))
+        && ext.is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("docx") || ext.eq_ignore_ascii_case("pdf"))
         && !origin.name.chars().any(|c| matches!(c,
             '/' | '\\' | '\u{0000}'..='\u{001f}' | '\u{007f}'..='\u{009f}'
             | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))

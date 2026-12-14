@@ -1,6 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {docxZip} from '../fixtures/docx';
+import {samplePdf} from '../fixtures/pdf';
 async function fillBrief(page:Page,name='Catálogo de prueba'){
  await page.getByRole('textbox',{name:'Nombre',exact:true}).fill(name);
  await page.getByRole('textbox',{name:'Qué quieres crear'}).fill('Una aplicación de catálogo.');
@@ -170,18 +171,18 @@ test('importar requisitos previsualiza texto literal y exige guardar para persis
  const text='# Catálogo\n<script>ejemplo</script>\n[Consulta](https://example.test)';
  const file={name:'catalogo.md',mimeType:'text/markdown',buffer:Buffer.from(text)};
  await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
- await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles(file);
+ await dialog.getByLabel('Archivo de requisitos TXT, MD, DOCX o PDF').setInputFiles(file);
  const preview=dialog.getByRole('region',{name:'Texto de requisitos'});
  await expect(preview).toHaveText(text,{useInnerText:true});
  await expect(preview.locator('script,a')).toHaveCount(0);
  await dialog.getByRole('button',{name:'Cerrar'}).click();
  await expect(requirements).toHaveValue('Mostrar productos.');
  await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
- await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles(file);
- await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles({name:'incorrecto.pdf',mimeType:'application/pdf',buffer:Buffer.from('Ejemplo')});
+ await dialog.getByLabel('Archivo de requisitos TXT, MD, DOCX o PDF').setInputFiles(file);
+ await dialog.getByLabel('Archivo de requisitos TXT, MD, DOCX o PDF').setInputFiles({name:'incorrecto.html',mimeType:'text/html',buffer:Buffer.from('Ejemplo')});
  await expect(dialog.getByRole('alert')).toContainText('Selecciona un archivo TXT');
  await expect(dialog.getByRole('button',{name:'Reemplazar texto en el formulario'})).toHaveCount(0);
- await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles(file);
+ await dialog.getByLabel('Archivo de requisitos TXT, MD, DOCX o PDF').setInputFiles(file);
  await dialog.getByRole('button',{name:'Reemplazar texto en el formulario'}).click();
  await expect(requirements).toHaveValue(text);
  const other=await context.newPage();
@@ -247,7 +248,7 @@ test('Word local extrae texto y tablas sin descargar recursos externos',async({p
  await page.goto('/#/local/crear');await fillBrief(page,'Proyecto desde Word');
  await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
  const dialog=page.getByRole('dialog');
- await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles({
+ await dialog.getByLabel('Archivo de requisitos TXT, MD, DOCX o PDF').setInputFiles({
   name:'catálogo.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:Buffer.from(await docxZip())
  });
  await expect(dialog.getByRole('region',{name:'Texto de requisitos'})).toHaveText('Catálogo & ventas\nConsultar precios\nVer stock',{useInnerText:true});
@@ -261,4 +262,31 @@ test('Word local extrae texto y tablas sin descargar recursos externos',async({p
  await page.getByRole('button',{name:'Confirmar 2 requisitos'}).click();
  await expect(page.getByText('Confirmada para la revisión 1')).toBeVisible();
  expect(external).toEqual([]);
+});
+
+test('PDF local lee texto; un PDF sin texto no reemplaza requisitos',async({page,context})=>{
+ const external:string[]=[];
+ const errors:string[]=[];
+ context.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4173'))external.push(r.url());});
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('http://127.0.0.1:4173/',async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,headers:{...response.headers(),
+   'content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"}});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page,'Proyecto desde PDF');
+ await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
+ const dialog=page.getByRole('dialog');
+ const input=dialog.getByLabel('Archivo de requisitos TXT, MD, DOCX o PDF');
+ await input.setInputFiles({name:'sin-texto.pdf',mimeType:'application/pdf',buffer:samplePdf('0 0 50 50 re f')});
+ await expect(dialog.getByRole('alert')).toContainText('no contiene texto seleccionable');
+ await expect(dialog.getByRole('button',{name:'Reemplazar texto en el formulario'})).toHaveCount(0);
+ await input.setInputFiles({name:'requisitos.pdf',mimeType:'application/pdf',buffer:samplePdf('BT /F1 14 Tf 72 725 Td 20 TL (Listar productos) Tj T* (Ver stock) Tj ET')});
+ await expect(dialog.getByRole('region',{name:'Texto de requisitos'})).toHaveText('Listar productos\nVer stock',{useInnerText:true});
+ await dialog.getByRole('button',{name:'Reemplazar texto en el formulario'}).click();
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByText('requisitos.pdf',{exact:true})).toBeVisible();
+ await expect(page.getByText('Coincide con el texto importado',{exact:true})).toBeVisible();
+ expect(external).toEqual([]);
+ expect(errors).toEqual([]);
 });

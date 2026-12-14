@@ -15,12 +15,12 @@ pantallas de demostración prueban el flujo visual, no sus motores.
 | Interfaz, capítulo 44 | Prototipo verificable | 11 vistas, escenarios simulados y regresión en Chromium; quedan adaptadores reales. |
 | 0: base técnica | Parcial | App Tauri/Rust y React/TS, build Windows y contratos locales; faltan configuración, registro de eventos y ubicación de workspace persistente. |
 | 1: ciclo local | Parcial | Crear, guardar, reabrir, editar y recuperar respaldos; faltan workspace vinculado, estados completos, manifiesto y checkpoints Git por proyecto. |
-| 2: requisitos | Parcial | TXT, Markdown y DOCX trazables; ficha selectiva confirmable, reabrible y exportable. Faltan PDF, normalización y política de proyecto, y trazabilidad completa por requisito. |
+| 2: requisitos | Parcial | TXT, Markdown, DOCX y PDF con texto, trazables; ficha selectiva confirmable, reabrible y exportable. Faltan normalización y política de proyecto, y trazabilidad completa por requisito. |
 | 3–7: base de integración y primera receta | Pendiente | No cuentan los conectores ni builds simulados; falta un flujo de referencia real y repetible. |
 | 8–15: controles, cambios, datos, portabilidad y diseño | Pendiente | Las vistas simuladas y respaldos locales no equivalen a controles, cápsulas o adaptadores certificados. |
 | 16–31 y fases adicionales | Pendiente | Sujetas a sus pruebas de aceptación, permisos y límites respectivos. |
 
-Orden inmediato: cerrar revisión de requisitos y entradas documentales;
+Orden inmediato: cerrar normalización y controles de requisitos;
 terminar el ciclo de workspace y su recuperación; integrar una primera
 ruta de trabajo de referencia. No habilitar ejecución, infraestructura,
 credenciales ni acciones externas solo porque se dibujaron en la interfaz.

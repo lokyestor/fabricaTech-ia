@@ -53,10 +53,11 @@ Si no hay coincidencia o no fue posible leer el almacenamiento, la vista previa
 lo indica. No existe una acción de reemplazo: recuperar sigue creando un
 proyecto nuevo. La comparación tampoco acredita el origen del archivo.
 
-## Entrada local de requisitos TXT, Markdown y Word
+## Entrada local de requisitos TXT, Markdown, Word y PDF
 En **Crear proyecto local** o **Editar proyecto**, usa **Cargar requisitos de
 archivo**. TXT y Markdown deben estar en UTF-8 y medir hasta 32 KB. Word
-acepta DOCX de hasta 5 MB, sin macros ni contraseña. El máximo extraído
+acepta DOCX de hasta 5 MB, sin macros ni contraseña. PDF admite hasta
+5 MB y 20 páginas de texto seleccionable, sin contraseña. El máximo extraído
 es de 8.000 caracteres de texto en todos los formatos. Se normalizan los saltos de línea y se
 rechazan textos vacíos, caracteres de control y otras extensiones. Markdown
 se muestra como texto literal; los enlaces y etiquetas no se interpretan.
@@ -75,7 +76,7 @@ segunda copia del texto original. La coincidencia no acredita autoría.
 Los respaldos nuevos conservan la referencia y esta versión también abre
 copias anteriores sin ella. Para abrir copias nuevas con referencia se
 necesita esta versión o una posterior compatible. Todavía no hay historial
-de fuentes anteriores ni parser PDF.
+de fuentes anteriores.
 
 DOCX importa texto del cuerpo y tablas en orden de lectura del XML, no
 diseño ni estilos. No se promete extracción de imágenes, encabezados,
@@ -83,6 +84,11 @@ notas, anexos, numeración visual o texto dentro de dibujos. No se abren
 relaciones ni referencias externas y no se ejecuta contenido. Las partes
 leídas tienen topes de tamaño descomprimido y comprobación de integridad.
 Revisa siempre la vista previa antes de usar el texto.
+
+PDF se procesa en un worker local de la app, sin renderizar páginas,
+ejecutar acciones del documento ni abrir enlaces. El orden sigue el
+texto extraído, no necesariamente la diagramación original de columnas.
+Los escaneos necesitan OCR por separado. Comprueba la vista previa.
 
 ## Ficha de requisitos confirmada
 

@@ -5,7 +5,7 @@ export type RequirementsOrigin={name:string;sha256:string};
 export type Brief={name:string;idea:string;audience:string;requirements:string;platform:Platform;requirementsOrigin?:RequirementsOrigin};
 const hiddenOrPath=/[\/\\\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 export function validSourceName(name:string):boolean{
- return name.length<=255&&/\.(txt|md|docx)$/i.test(name)&&!hiddenOrPath.test(name);
+ return name.length<=255&&/\.(txt|md|docx|pdf)$/i.test(name)&&!hiddenOrPath.test(name);
 }
 export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
