@@ -5,6 +5,15 @@ const idPattern=/^local-[a-f0-9-]{36}$/;
 const snapshotName=/^checkpoint-\d{8}T\d{9}Z-[a-f0-9-]{36}\.json$/;
 const kind='fabricatech.project.snapshot';
 export type PortableProject={schema:1;sourceId:string;sourceRevision:number;savedAt:string;brief:Brief};
+export const briefLabels={name:'Nombre',idea:'Qué quieres crear',audience:'Quién lo usará',requirements:'Qué debe hacer',platform:'Plataforma'} as const satisfies Record<keyof Brief,string>;
+const briefKeys=Object.keys(briefLabels) as (keyof Brief)[];
+export function compareSnapshot(snapshot:PortableProject,projects:readonly LocalProject[]){
+ const project=projects.find(item=>item.id===snapshot.sourceId);
+ if(!project)return null;
+ const changes=briefKeys.filter(field=>snapshot.brief[field]!==project.brief[field])
+  .map(field=>({field,current:project.brief[field],copy:snapshot.brief[field]}));
+ return {currentRevision:project.revision,changes};
+}
 export type SnapshotChoice={name:string;handle:FileSystemFileHandle};
 const invalid=(message='La copia no tiene un formato válido.')=>new LocalFailure('INVALID',message);
 function isRecord(x:unknown):x is Record<string,unknown>{return typeof x==='object'&&x!==null&&!Array.isArray(x);}

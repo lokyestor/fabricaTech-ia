@@ -123,3 +123,33 @@ test('el host desktop invoca solo los comandos nativos de respaldo y lectura',as
  await d.getByRole('button',{name:'Recuperar como proyecto nuevo'}).click();
  await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
 });
+
+test('la vista previa compara una copia con la última revisión y no sobrescribe el original',async({page},testInfo)=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1,exact:true})).toBeVisible();
+ const originalUrl=page.url();
+ const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar copia JSON'}).click()]);
+ const file=testInfo.outputPath('respaldo-para-comparar.json');
+ await download.saveAs(file);
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Mostrar productos y precios.');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(page.getByText('Mostrar productos y precios.',{exact:true})).toBeVisible();
+ await page.getByRole('link',{name:'Mis proyectos locales'}).click();
+ await page.getByRole('button',{name:'Recuperar una copia'}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Archivo de respaldo JSON').setInputFiles(file);
+ await expect(dialog).toContainText('Revisión original: 1');
+ await expect(dialog).toContainText('revisión 2');
+ await expect(dialog).toContainText('1 campo distinto');
+ await dialog.getByText('Qué debe hacer',{exact:true}).click();
+ await expect(dialog.getByText('Mostrar productos y precios.',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('Mostrar productos.',{exact:true})).toBeVisible();
+ await dialog.getByRole('button',{name:'Recuperar como proyecto nuevo'}).click();
+ await expect(page.getByText('Mostrar productos.',{exact:true})).toBeVisible();
+ expect(page.url()).not.toBe(originalUrl);
+ await page.goto(originalUrl);
+ await expect(page.getByText('Mostrar productos y precios.',{exact:true})).toBeVisible();
+});

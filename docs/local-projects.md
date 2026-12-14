@@ -43,3 +43,12 @@ de JSON se verifican en Chromium. **No es todavía el selector nativo de Tauri**
 Verificación de respaldo: 14 pruebas unitarias y 23 casos de Chromium aprobados,
 incluida una copia JSON descargada y recuperada, dos copias independientes en
 carpeta OPFS, conservación del borrador y rechazo de copias inválidas.
+
+## Comparar antes de recuperar
+La vista previa usa el identificador del respaldo para buscar el proyecto en el
+almacenamiento local actual. No compara por nombre. Si hay coincidencia, indica
+ambos números de revisión y ofrece los valores guardados y de la copia para
+cada campo distinto. El número de revisión nunca sustituye esa comparación.
+Si no hay coincidencia o no fue posible leer el almacenamiento, la vista previa
+lo indica. No existe una acción de reemplazo: recuperar sigue creando un
+proyecto nuevo. La comparación tampoco acredita el origen del archivo.

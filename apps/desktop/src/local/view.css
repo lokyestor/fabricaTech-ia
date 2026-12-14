@@ -8,3 +8,8 @@
 .local-shell dd{white-space:pre-wrap;overflow-wrap:anywhere}
 .local-form-fields{border:0;margin:0;padding:0}
 @media(max-width:760px){.local-detail{grid-template-columns:1fr}}
+
+.local-copy-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.local-copy-change{margin:.4rem 0}
+.local-copy-change summary{cursor:pointer;font-weight:650;line-height:1.7}
+.local-copy-change dl{margin:.5rem 0 .8rem 1rem}
