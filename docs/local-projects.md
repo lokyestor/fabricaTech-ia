@@ -62,5 +62,16 @@ se muestra como texto literal; los enlaces y etiquetas no se interpretan.
 
 La vista previa no modifica el formulario. Aplicarla copia el texto al campo de
 requisitos; si había texto, el botón indica que lo reemplazará en el formulario.
-No se escribe en IndexedDB hasta guardar. El nombre solo se muestra en la
-vista previa; todavía no hay historial de procedencia ni parser DOCX/PDF.
+No se escribe en IndexedDB hasta guardar.
+
+Al guardar, se conserva solo el nombre de archivo y la huella SHA-256 del
+texto importado y normalizado. La definición indica si el texto actual
+coincide con el importado o si cambió. Se puede quitar esa referencia sin
+borrar el texto. Importar otro archivo reemplaza la referencia; guardar un
+borrador con requisitos vacíos la elimina. No se guarda la ruta ni una
+segunda copia del texto original. La coincidencia no acredita autoría.
+
+Los respaldos nuevos conservan la referencia y esta versión también abre
+copias anteriores sin ella. Para abrir copias nuevas con referencia se
+necesita esta versión o una posterior compatible. Todavía no hay historial
+de fuentes anteriores ni parser DOCX/PDF.

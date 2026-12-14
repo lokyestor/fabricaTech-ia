@@ -1,6 +1,11 @@
 export const platforms=['Web','Móvil','Escritorio'] as const;
 export type Platform=typeof platforms[number];
-export type Brief={name:string;idea:string;audience:string;requirements:string;platform:Platform};
+export type RequirementsOrigin={name:string;sha256:string};
+export type Brief={name:string;idea:string;audience:string;requirements:string;platform:Platform;requirementsOrigin?:RequirementsOrigin};
+const hiddenOrPath=/[\/\\\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+export function validSourceName(name:string):boolean{
+ return name.length<=255&&/\.(txt|md)$/i.test(name)&&!hiddenOrPath.test(name);
+}
 export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
 export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
@@ -22,6 +27,13 @@ export function parseBrief(value:unknown,complete=false):Brief {
  const target=value.platform;
  if(!platforms.some(p=>p===target))throw new LocalFailure('INVALID','Selecciona una plataforma válida.');
  brief.platform=target as Platform;
+ const origin=value.requirementsOrigin;
+ if(origin!==undefined){
+  if(!isObject(origin)||typeof origin.name!=='string'||!validSourceName(origin.name)
+   ||typeof origin.sha256!=='string'||!/^[a-f0-9]{64}$/.test(origin.sha256))
+   throw new LocalFailure('INVALID','El origen de los requisitos no es válido.');
+  if(brief.requirements)brief.requirementsOrigin={name:origin.name,sha256:origin.sha256};
+ }
  if(complete&&fields.some(key=>!brief[key]))throw new LocalFailure('INVALID','Completa nombre, idea, público y funciones antes de guardar el proyecto.');
  return brief;
 }

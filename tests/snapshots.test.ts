@@ -29,3 +29,15 @@ test('compara solo por identificador y no por nombre ni número de revisión',as
  assert.equal(project.brief.requirements,'Ver productos');
  assert.equal(snapshot.brief.requirements,'Ver productos');
 });
+
+test('respaldo con procedencia mantiene la edición y compara el origen por valor',async()=>{
+ const requirementsOrigin={name:'catalogo.md',sha256:'a'.repeat(64)};
+ const imported={...project,brief:{...project.brief,requirementsOrigin}};
+ const raw=await makeSnapshot(imported,time);
+ const copy=await parseSnapshot(raw);
+ assert.deepEqual(copy.brief.requirementsOrigin,requirementsOrigin);
+ assert.deepEqual(compareSnapshot(copy,[imported])?.changes,[]);
+ assert.equal(compareSnapshot(copy,[project])?.changes[0]?.field,'requirementsOrigin');
+ await assert.rejects(parseSnapshot(raw.replace('catalogo.md','otro.md')),/integridad/);
+ await assert.rejects(makeSnapshot({...imported,brief:{...imported.brief,requirementsOrigin:{...requirementsOrigin,name:'../catalogo.md'}}},time),/origen/);
+});

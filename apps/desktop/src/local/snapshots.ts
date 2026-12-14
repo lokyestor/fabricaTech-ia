@@ -5,13 +5,18 @@ const idPattern=/^local-[a-f0-9-]{36}$/;
 const snapshotName=/^checkpoint-\d{8}T\d{9}Z-[a-f0-9-]{36}\.json$/;
 const kind='fabricatech.project.snapshot';
 export type PortableProject={schema:1;sourceId:string;sourceRevision:number;savedAt:string;brief:Brief};
-export const briefLabels={name:'Nombre',idea:'Qué quieres crear',audience:'Quién lo usará',requirements:'Qué debe hacer',platform:'Plataforma'} as const satisfies Record<keyof Brief,string>;
+export const briefLabels={name:'Nombre',idea:'Qué quieres crear',audience:'Quién lo usará',requirements:'Qué debe hacer',platform:'Plataforma',requirementsOrigin:'Origen de los requisitos'} as const satisfies Record<keyof Brief,string>;
 const briefKeys=Object.keys(briefLabels) as (keyof Brief)[];
 export function compareSnapshot(snapshot:PortableProject,projects:readonly LocalProject[]){
  const project=projects.find(item=>item.id===snapshot.sourceId);
  if(!project)return null;
- const changes=briefKeys.filter(field=>snapshot.brief[field]!==project.brief[field])
-  .map(field=>({field,current:project.brief[field],copy:snapshot.brief[field]}));
+ const value=(brief:Brief,field:keyof Brief)=>{
+  if(field!=='requirementsOrigin')return brief[field];
+  const origin=brief.requirementsOrigin;
+  return origin?origin.name+' · '+origin.sha256:'Sin archivo de origen';
+ };
+ const changes=briefKeys.map(field=>({field,current:value(project.brief,field),copy:value(snapshot.brief,field)}))
+  .filter(change=>change.current!==change.copy);
  return {currentRevision:project.revision,changes};
 }
 export type SnapshotChoice={name:string;handle:FileSystemFileHandle};

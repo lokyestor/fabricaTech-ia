@@ -1,0 +1,21 @@
+{
+  "kind": "fabricatech.project.snapshot",
+  "payload": {
+    "schema": 1,
+    "sourceId": "local-12345678-1234-1234-1234-123456789012",
+    "sourceRevision": 4,
+    "savedAt": "2026-12-13T21:00:00.000Z",
+    "brief": {
+      "name": "Tienda vecinal",
+      "idea": "Catálogo",
+      "audience": "Vecinos",
+      "requirements": "Mostrar productos y precios",
+      "platform": "Móvil",
+      "requirementsOrigin": {
+        "name": "catálogo.md",
+        "sha256": "f6b213938d8acc4d6ce5af83a873fffe1571a0b694c2744edf7045a0aedac606"
+      }
+    }
+  },
+  "sha256": "caf351431d0f4c9266cd46ea92843cd801f05052109ee7d93fcaad977e5ba876"
+}

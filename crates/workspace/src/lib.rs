@@ -11,13 +11,26 @@ pub const LIMIT_BYTES: usize = 96 * 1024;
 const KIND: &str = "fabricatech.project.snapshot";
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Brief {
     name: String,
     idea: String,
     audience: String,
     requirements: String,
     platform: String,
+    #[serde(default, deserialize_with = "present_origin", skip_serializing_if = "Option::is_none")]
+    requirements_origin: Option<RequirementsOrigin>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RequirementsOrigin {
+    name: String,
+    sha256: String,
+}
+
+fn present_origin<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<RequirementsOrigin>, D::Error> {
+    RequirementsOrigin::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -69,6 +82,16 @@ fn timestamp_shape(value: &str) -> bool {
     })
 }
 
+fn valid_origin(origin: &RequirementsOrigin) -> bool {
+    let ext = origin.name.rsplit_once('.').map(|(_, ext)| ext);
+    origin.name.encode_utf16().count() <= 255
+        && ext.is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md"))
+        && !origin.name.chars().any(|c| matches!(c,
+            '/' | '\\' | '\u{0000}'..='\u{001f}' | '\u{007f}'..='\u{009f}'
+            | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        && origin.sha256.len() == 64 && origin.sha256.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 fn validate(raw: &str) -> Result<Envelope, WorkspaceError> {
     if raw.len() > LIMIT_BYTES { return Err(WorkspaceError::TooLarge); }
     let env: Envelope = serde_json::from_str(raw).map_err(|_| WorkspaceError::Invalid)?;
@@ -81,6 +104,7 @@ fn validate(raw: &str) -> Result<Envelope, WorkspaceError> {
     if env.kind != KIND || p.schema != 1 || !valid_id || !timestamp_shape(&p.saved_at)
         || !(1..=9_007_199_254_740_991).contains(&p.source_revision)
         || !matches!(p.brief.platform.as_str(), "Web" | "Móvil" | "Escritorio")
+        || p.brief.requirements_origin.as_ref().is_some_and(|origin| !valid_origin(origin))
         || fields.iter().any(|(s, max)| s.is_empty() || s.trim() != s.as_str() || s.encode_utf16().count() > *max) {
         return Err(WorkspaceError::Invalid);
     }
@@ -171,7 +195,7 @@ mod tests {
     fn fixture() -> String {
         let payload = Payload { schema:1, source_id:"local-12345678-1234-1234-1234-123456789012".into(),
             source_revision:2, saved_at:"2026-12-13T21:00:00.000Z".into(),
-            brief:Brief {name:"Tienda vecinal".into(), idea:"Catálogo".into(), audience:"Vecinos".into(), requirements:"Mostrar productos".into(), platform:"Móvil".into()}
+            brief:Brief {name:"Tienda vecinal".into(), idea:"Catálogo".into(), audience:"Vecinos".into(), requirements:"Mostrar productos".into(), platform:"Móvil".into(),requirements_origin:None}
         };
         let sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&payload).unwrap()));
         serde_json::to_string_pretty(&Envelope {kind:KIND.into(), payload, sha256}).unwrap()
@@ -182,6 +206,18 @@ mod tests {
         let snapshot = validate(browser_copy).unwrap();
         assert_eq!(snapshot.payload.source_revision, 4);
         assert_eq!(snapshot.payload.brief.platform, "Móvil");
+    }
+    #[test]
+    fn preserves_origin_in_snapshot_generated_by_typescript() {
+        let raw = include_str!("../../../tests/fixtures/native-snapshot-origin.json");
+        let dir = Scratch::new();
+        let name = save_snapshot(&dir.0, raw).unwrap();
+        let saved = read_snapshot(&dir.0.join(name)).unwrap();
+        assert_eq!(saved, raw);
+        let origin = validate(&saved).unwrap().payload.brief.requirements_origin.unwrap();
+        assert_eq!(origin.name, "catálogo.md");
+        assert!(matches!(validate(&raw.replace("catálogo.md", "../catálogo.md")), Err(WorkspaceError::Invalid)));
+        assert!(matches!(validate(&raw.replace("catálogo.md", "otro.md")), Err(WorkspaceError::Integrity)));
     }
     #[test]
     fn saves_two_distinct_verified_copies() {

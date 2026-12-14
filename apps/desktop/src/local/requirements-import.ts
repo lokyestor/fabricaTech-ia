@@ -1,10 +1,16 @@
-import {LocalFailure,maxLength} from './core.ts';
+import {LocalFailure,maxLength,validSourceName,type RequirementsOrigin} from './core.ts';
 
 export const maxRequirementsFileBytes=32*1024;
-export type RequirementsSource={name:string;text:string};
+export type RequirementsSource=RequirementsOrigin&{text:string};
+export async function requirementsHash(text:string){
+ const bytes=new TextEncoder().encode(text.trim());
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+}
 
 export async function readRequirementsFile(file:File):Promise<RequirementsSource>{
  if(!/\.(txt|md)$/i.test(file.name))throw new LocalFailure('INVALID','Selecciona un archivo TXT o Markdown (.md).');
+ if(!validSourceName(file.name))throw new LocalFailure('INVALID','El nombre del archivo contiene caracteres no admitidos o es demasiado largo. Renómbralo e inténtalo de nuevo.');
  if(file.size>maxRequirementsFileBytes)throw new LocalFailure('INVALID','El archivo supera el límite de 32 KB.');
  let text:string;
  try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
@@ -13,5 +19,5 @@ export async function readRequirementsFile(file:File):Promise<RequirementsSource
  text=text.replace(/\r\n?/g,'\n').trim();
  if(!text)throw new LocalFailure('INVALID','El archivo no contiene requisitos.');
  if(text.length>maxLength.requirements)throw new LocalFailure('INVALID','El texto supera el máximo de 8.000 caracteres. Reduce el archivo e inténtalo de nuevo.');
- return {name:file.name,text};
+ return {name:file.name,text,sha256:await requirementsHash(text)};
 }
