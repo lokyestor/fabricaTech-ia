@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs::{self, File, Metadata, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -58,6 +59,9 @@ pub enum WorkspaceError {
     Integrity,
     Destination,
     DifferentProject,
+    NoCheckpoints,
+    HistoryConflict,
+    HistoryLimit,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -68,6 +72,9 @@ impl std::fmt::Display for WorkspaceError {
             Self::Integrity => "La copia no pasó la comprobación de integridad.",
             Self::Destination => "La carpeta de respaldo no es un destino permitido.",
             Self::DifferentProject => "La carpeta ya identifica otro proyecto. Elige otra carpeta.",
+            Self::NoCheckpoints => "No hay copias verificadas de este proyecto en la carpeta. Guarda primero una copia en ella.",
+            Self::HistoryConflict => "Hay copias distintas con el mismo número de revisión. No se eligió ninguna automáticamente.",
+            Self::HistoryLimit => "La carpeta contiene demasiadas entradas para comprobar su historial.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",
         })
     }
@@ -164,7 +171,7 @@ fn init_subfolder(root: &Path) -> Result<PathBuf, WorkspaceError> {
     canonical_child(root)
 }
 
-fn check_manifest(path: &Path, project_id: &str) -> Result<(), WorkspaceError> {
+fn read_manifest(path: &Path) -> Result<WorkspaceManifest, WorkspaceError> {
     let meta = fs::symlink_metadata(path)?;
     if redirected(&meta) || !meta.is_file() || meta.len() > MANIFEST_LIMIT {
         return Err(WorkspaceError::Destination);
@@ -173,8 +180,12 @@ fn check_manifest(path: &Path, project_id: &str) -> Result<(), WorkspaceError> {
     File::open(path)?.take(MANIFEST_LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MANIFEST_LIMIT { return Err(WorkspaceError::TooLarge); }
     let manifest: WorkspaceManifest = serde_json::from_slice(&bytes).map_err(|_| WorkspaceError::Invalid)?;
-    if manifest.kind != MANIFEST_KIND || manifest.schema != 1 { return Err(WorkspaceError::Invalid); }
-    if manifest.project_id != project_id { return Err(WorkspaceError::DifferentProject); }
+    if manifest.kind != MANIFEST_KIND || manifest.schema != 1 || !valid_project_id(&manifest.project_id) { return Err(WorkspaceError::Invalid); }
+    Ok(manifest)
+}
+
+fn check_manifest(path: &Path, project_id: &str) -> Result<(), WorkspaceError> {
+    if read_manifest(path)?.project_id != project_id { return Err(WorkspaceError::DifferentProject); }
     Ok(())
 }
 
@@ -212,6 +223,68 @@ pub fn prepare_project_folder(selected_root: &Path, project_id: &str) -> Result<
     Ok(created)
 }
 
+const MAX_FOLDER_ENTRIES: usize = 1024;
+const MAX_HISTORY_SNAPSHOTS: usize = 256;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub revision: u64,
+    pub saved_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderHistory {
+    pub latest_raw: String,
+    pub entries: Vec<HistoryEntry>,
+    pub skipped: u32,
+}
+
+fn checkpoint_name(name: &str) -> bool {
+    let Some(value) = name.strip_prefix("checkpoint-").and_then(|x| x.strip_suffix(".json")) else { return false; };
+    let Some((stamp, id)) = value.split_once('-') else { return false; };
+    stamp.len() == 19 && stamp.bytes().enumerate().all(|(i,c)| match i {
+        8 => c == b'T', 18 => c == b'Z', _ => c.is_ascii_digit(),
+    }) && Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
+}
+
+/// Read only the recognizable checkpoints directly under the selected workspace.
+pub fn open_project_folder(selected_root: &Path) -> Result<FolderHistory, WorkspaceError> {
+    let root = checked_root(selected_root)?;
+    let folder = canonical_child(&root).map_err(|_| WorkspaceError::Destination)?;
+    let project_id = read_manifest(&folder.join(MANIFEST_NAME))?.project_id;
+    let mut revisions = BTreeMap::new();
+    let mut latest: Option<(u64, String, String)> = None;
+    let mut skipped = 0;
+    let mut scanned = 0;
+    for (i, entry) in fs::read_dir(&folder)?.enumerate() {
+        if i >= MAX_FOLDER_ENTRIES { return Err(WorkspaceError::HistoryLimit); }
+        let entry = entry?;
+        if !entry.file_name().to_str().is_some_and(checkpoint_name) { continue; }
+        scanned += 1;
+        if scanned > MAX_HISTORY_SNAPSHOTS { return Err(WorkspaceError::HistoryLimit); }
+        let result = read_verified_snapshot(&entry.path());
+        let (raw, snapshot) = match result {
+            Ok((raw, snapshot)) if snapshot.payload.source_id == project_id => (raw,snapshot),
+            _ => { skipped += 1; continue; }
+        };
+        let payload = snapshot.payload;
+        let revision = payload.source_revision;
+        let saved_at = payload.saved_at;
+        let brief_hash = Sha256::digest(serde_json::to_vec(&payload.brief).map_err(|_| WorkspaceError::Invalid)?);
+        let row = revisions.entry(revision).or_insert_with(|| (brief_hash, saved_at.clone()));
+        if row.0 != brief_hash { return Err(WorkspaceError::HistoryConflict); }
+        if saved_at > row.1 { row.1 = saved_at.clone(); }
+        if latest.as_ref().is_none_or(|(best, time, _)| (revision, &saved_at) > (*best, time)) {
+            latest = Some((revision,saved_at,raw));
+        }
+    }
+    let (_, _, latest_raw) = latest.ok_or(WorkspaceError::NoCheckpoints)?;
+    Ok(FolderHistory { latest_raw, skipped,
+        entries: revisions.into_iter().map(|(revision, (_,saved_at))| HistoryEntry{revision,saved_at}).collect() })
+}
+
 /// Only call with a path chosen by the user in a native folder dialog.
 pub fn save_snapshot(selected_root: &Path, raw: &str) -> Result<String, WorkspaceError> {
     let copy = validate(raw)?;
@@ -241,6 +314,10 @@ pub fn save_snapshot(selected_root: &Path, raw: &str) -> Result<String, Workspac
 
 /// Only call with a path chosen by the user in a native file dialog.
 pub fn read_snapshot(path: &Path) -> Result<String, WorkspaceError> {
+    read_verified_snapshot(path).map(|(raw,_)| raw)
+}
+
+fn read_verified_snapshot(path: &Path) -> Result<(String, Envelope), WorkspaceError> {
     let meta = fs::symlink_metadata(path)?;
     if redirected(&meta) || !meta.is_file() || path.extension().and_then(|s|s.to_str()) != Some("json") {
         return Err(WorkspaceError::Destination);
@@ -250,8 +327,8 @@ pub fn read_snapshot(path: &Path) -> Result<String, WorkspaceError> {
     File::open(path)?.take((LIMIT_BYTES + 1) as u64).read_to_end(&mut bytes)?;
     if bytes.len() > LIMIT_BYTES { return Err(WorkspaceError::TooLarge); }
     let raw = String::from_utf8(bytes).map_err(|_| WorkspaceError::Invalid)?;
-    validate(&raw)?;
-    Ok(raw)
+    let envelope=validate(&raw)?;
+    Ok((raw,envelope))
 }
 
 #[cfg(test)]
@@ -319,6 +396,50 @@ mod tests {
         assert!(matches!(prepare_project_folder(&dir.0,"local-12345678-1234-1234-1234-123456789012"),Err(WorkspaceError::Invalid)));
         assert_eq!(fs::read_to_string(path).unwrap(),"desconocido");
         assert_eq!(fs::read_dir(folder).unwrap().count(),1);
+    }
+    fn variant(revision:u64, saved_at:&str, requirements:&str, other:bool) -> String {
+        let mut env=validate(&fixture()).unwrap();
+        env.payload.source_revision=revision;
+        env.payload.saved_at=saved_at.into();
+        env.payload.brief.requirements=requirements.into();
+        if other { env.payload.source_id=format!("local-{}",Uuid::new_v4()); }
+        env.sha256=format!("{:x}",Sha256::digest(serde_json::to_vec(&env.payload).unwrap()));
+        serde_json::to_string(&env).unwrap()
+    }
+    #[test]
+    fn opens_an_independent_copy_of_a_project_folder_using_verified_revision_order() {
+        let source=Scratch::new();let target=Scratch::new();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        prepare_project_folder(&source.0,&id).unwrap();
+        let older=variant(1,"2026-12-14T22:10:00.000Z","Antes",false);
+        let latest=variant(3,"2026-12-14T21:10:00.000Z","Después",false);
+        save_snapshot(&source.0,&older).unwrap();
+        let checkpoint=save_snapshot(&source.0,&latest).unwrap();
+        save_snapshot(&source.0,&latest).unwrap();
+        save_snapshot(&source.0,&variant(8,"2026-12-14T23:00:00.000Z","Otro",true)).unwrap();
+        let damaged=save_snapshot(&source.0,&variant(6,"2026-12-14T23:00:01.000Z","No cargar",false)).unwrap();
+        fs::write(source.0.join(damaged),"corrupta").unwrap();
+        fs::create_dir(target.0.join(".assembler")).unwrap();
+        for entry in fs::read_dir(source.0.join(".assembler")).unwrap() {
+            let entry=entry.unwrap();
+            fs::copy(entry.path(),target.0.join(".assembler").join(entry.file_name())).unwrap();
+        }
+        let history=open_project_folder(&target.0).unwrap();
+        assert_eq!(history.latest_raw,latest);
+        assert_eq!(history.skipped,2);
+        assert_eq!(history.entries.iter().map(|x|x.revision).collect::<Vec<_>>(),[1,3]);
+        assert_eq!(fs::read_to_string(target.0.join(checkpoint)).unwrap(),latest);
+    }
+    #[test]
+    fn refuses_missing_and_divergent_folder_history() {
+        let dir=Scratch::new();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        assert!(matches!(open_project_folder(&dir.0),Err(WorkspaceError::Destination)));
+        prepare_project_folder(&dir.0,&id).unwrap();
+        assert!(matches!(open_project_folder(&dir.0),Err(WorkspaceError::NoCheckpoints)));
+        save_snapshot(&dir.0,&variant(2,"2026-12-14T20:00:00.000Z","Una edición",false)).unwrap();
+        save_snapshot(&dir.0,&variant(2,"2026-12-14T21:00:00.000Z","Otra edición",false)).unwrap();
+        assert!(matches!(open_project_folder(&dir.0),Err(WorkspaceError::HistoryConflict)));
     }
     #[test]
     fn saves_two_distinct_verified_copies() {

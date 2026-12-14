@@ -58,3 +58,29 @@ archivo queda disponible por hasta 14 días y no es una publicación ni un
 instalador. El ZIP incluye el ejecutable x64 sin firmar, el SHA-256 del
 ejecutable, el commit de origen y una guía para una prueba manual de respaldo
 y recuperación. No se debe ejecutar si el hash no coincide.
+
+## Reabrir una carpeta en un perfil limpio
+
+1. En el proyecto original, identifica la carpeta y guarda cada revisión que
+   quieras conservar con **Guardar copia en carpeta** seleccionando la misma
+   carpeta. Los cambios en la app no escriben copias automáticamente.
+2. En el perfil nuevo, abre **Mis proyectos locales → Abrir proyecto desde
+   carpeta**. Selecciona la carpeta que contiene `.assembler`.
+3. Revisa la última revisión comprobada y la lista de copias, y confirma
+   **Abrir revisión verificada**.
+
+Se reutilizan el identificador original, la revisión y su definición. La
+lista de revisiones guardadas se conserva en ese perfil, pero las copias
+anteriores permanecen en la carpeta. No sustituye un historial Git. Una
+copia dañada o de otro proyecto se omite y se indica en pantalla; si una misma
+revisión contiene definiciones distintas, se rechaza la apertura en vez de
+elegir una arbitrariamente. Una identidad ya registrada con datos distintos
+no se sobrescribe. Si necesitas revisar una copia individual por separado,
+usa **Recuperar una copia** para abrirla como un proyecto nuevo. Las fichas de
+requisitos no viajan con las copias de definición y se vuelven a confirmar
+en un perfil nuevo. No hay sincronización ni vínculo permanente de ruta.
+
+Por apertura se examinan como máximo 1.024 entradas de la carpeta interna,
+de las que hasta 256 pueden ser archivos de historial. El selector del
+sistema se prueba en GitHub por compilación; la interfaz y el núcleo de
+archivos se prueban por separado en Chromium y Rust.

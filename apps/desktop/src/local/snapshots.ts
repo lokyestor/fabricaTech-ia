@@ -1,4 +1,4 @@
-import {LocalFailure,parseBrief,type Brief,type LocalProject} from './core.ts';
+import {LocalFailure,parseBrief,exactTime,type Brief,type LocalProject} from './core.ts';
 export const snapshotLimit=96*1024;
 const encoder=new TextEncoder();
 const idPattern=/^local-[a-f0-9-]{36}$/;
@@ -22,10 +22,6 @@ export function compareSnapshot(snapshot:PortableProject,projects:readonly Local
 export type SnapshotChoice={name:string;handle:FileSystemFileHandle};
 const invalid=(message='La copia no tiene un formato válido.')=>new LocalFailure('INVALID',message);
 function isRecord(x:unknown):x is Record<string,unknown>{return typeof x==='object'&&x!==null&&!Array.isArray(x);}
-function exactTime(x:unknown):x is string {
- return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)
- &&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
-}
 function validatePayload(x:unknown):PortableProject{
  if(!isRecord(x)||x.schema!==1||typeof x.sourceId!=='string'||!idPattern.test(x.sourceId)
   ||typeof x.sourceRevision!=='number'||!Number.isSafeInteger(x.sourceRevision)||x.sourceRevision<1||!exactTime(x.savedAt))throw invalid();

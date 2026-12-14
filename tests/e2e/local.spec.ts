@@ -321,3 +321,38 @@ test('identificar carpeta nativa no envía rutas ni la definición y respeta can
  await choose.click();
  await expect(page.getByText('Esa carpeta ya está identificada para este proyecto.',{exact:true})).toBeVisible();
 });
+
+test('un perfil limpio abre la última copia de carpeta y conserva su historial tras recargar',async({page,context})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:unknown)=>{
+    if(command!=='workspace_open_project_folder'||Object.keys(args??{}).length)throw Error('Comando fuera del contrato.');
+    const sourceId='local-12345678-1234-1234-1234-123456789012',savedAt='2026-12-14T16:00:00.000Z';
+    const payload={schema:1,sourceId,sourceRevision:3,savedAt,brief:{name:'Catálogo en carpeta',idea:'Inventario',audience:'Vecinos',requirements:'Consultar stock actualizado',platform:'Web'}};
+    const sum=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+    const sha256=Array.from(new Uint8Array(sum),b=>b.toString(16).padStart(2,'0')).join('');
+    return {latestRaw:JSON.stringify({kind:'fabricatech.project.snapshot',payload,sha256}),entries:[{revision:1,savedAt},{revision:3,savedAt}],skipped:1};
+   }
+  }});
+ });
+ await page.goto('/#/local');
+ await expect(page.getByText('Todavía no tienes proyectos guardados')).toBeVisible();
+ await page.getByRole('button',{name:'Abrir proyecto desde carpeta'}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByRole('button',{name:'Elegir carpeta de proyecto'}).click();
+ await expect(dialog.getByText('Última revisión verificada: 3')).toBeVisible();
+ await expect(dialog.getByText(/1 archivo omitido/)).toBeVisible();
+ await dialog.getByText('Ver historial de la carpeta').click();
+ await expect(dialog.getByText(/^Revisión 1 ·/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Abrir revisión verificada'}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo en carpeta',level:1})).toBeVisible();
+ expect(page.url()).toContain('local-12345678-1234-1234-1234-123456789012');
+ await page.reload();
+ await page.getByText('Último historial leído de carpeta').click();
+ await expect(page.getByText(/^Revisión 1 ·/)).toBeVisible();
+ await expect(page.getByText(/^Revisión 3 ·/)).toBeVisible();
+ await expect(page.getByText('Consultar stock actualizado',{exact:true})).toBeVisible();
+ const other=await context.newPage();
+ await other.goto('/#/local');await expect(other.getByRole('link',{name:'Abrir proyecto: Catálogo en carpeta'})).toBeVisible();
+});

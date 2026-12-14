@@ -7,7 +7,9 @@ const hiddenOrPath=/[\/\\\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u20
 export function validSourceName(name:string):boolean{
  return name.length<=255&&/\.(txt|md|docx|pdf)$/i.test(name)&&!hiddenOrPath.test(name);
 }
-export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview};
+export type HistoryEntry={revision:number;savedAt:string};
+export const maxFolderHistory=256;
+export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[]};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
 export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
 export type FailureCode='INVALID'|'CONFLICT'|'UNAVAILABLE'|'CORRUPT';
@@ -21,6 +23,20 @@ export const maxLength={name:100,idea:4000,audience:500,requirements:8000} as co
 const fields=['name','idea','audience','requirements'] as const;
 const isObject=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 const rev=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+export function exactTime(x:unknown):x is string {
+ return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)
+ &&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+}
+export function parseFolderHistory(value:unknown,maxRevision:number):HistoryEntry[]{
+ const invalid=()=>new LocalFailure('INVALID','El historial de la carpeta no es válido.');
+ if(!Array.isArray(value)||!value.length||value.length>maxFolderHistory)throw invalid();
+ let previous=0;
+ return value.map(row=>{
+  if(!isObject(row)||!rev(row.revision)||row.revision<=previous||row.revision>maxRevision||!exactTime(row.savedAt))throw invalid();
+  previous=row.revision;
+  return {revision:row.revision,savedAt:row.savedAt};
+ });
+}
 export function parseBrief(value:unknown,complete=false):Brief {
  if(!isObject(value))throw new LocalFailure('INVALID','La definición del proyecto no es válida.');
  const brief={...emptyBrief};
@@ -59,6 +75,7 @@ export function readState(x:unknown):LocalState {
      ||(review.revision===p.revision&&!isSpecSelection(brief.requirements,review.lines)))throw Error();
     project.specReview={schema:1,revision:review.revision,confirmedAt:review.confirmedAt,lines:[...review.lines]};
    }
+   if(p.folderHistory!==undefined)project.folderHistory=parseFolderHistory(p.folderHistory,p.revision);
    ids.add(p.id);return project;
   });
   return {schema:1,draft,projects};
@@ -69,7 +86,8 @@ export type Command=
  |{type:'project.create';brief:Brief;expected:number;id:string;time:string}
  |{type:'project.import';brief:Brief;id:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
- |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string};
+ |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string}
+ |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[]};
 export type Outcome={state:LocalState;project?:LocalProject};
 function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
 export function applyCommand(s:LocalState,command:Command):Outcome {
@@ -86,6 +104,28 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   const brief=parseBrief(command.brief,true);
   const project:LocalProject={schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief};
   return {state:{schema:1,projects:[project,...s.projects],draft:command.type==='project.import'?s.draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
+ }
+ case 'project.openFolder':{
+  const {id,revision}=command;
+  if(!/^local-[a-f0-9-]{36}$/.test(id)||!rev(revision)||revision<1)throw new LocalFailure('INVALID','La identidad del proyecto no es válida.');
+  const brief=parseBrief(command.brief,true);
+  const folderHistory=parseFolderHistory(command.history,revision);
+  const latest=folderHistory.at(-1)!;
+  if(latest.revision!==revision)throw new LocalFailure('INVALID','La última copia no coincide con el historial.');
+  const existing=s.projects.find(p=>p.id===id);
+  if(existing){
+   if(existing.revision!==revision||JSON.stringify(existing.brief)!==JSON.stringify(brief))
+    throw new LocalFailure('CONFLICT','Este perfil ya tiene una versión distinta de ese proyecto. No se reemplazó. Puedes recuperar un respaldo como proyecto nuevo.');
+   const merged=new Map((existing.folderHistory??[]).map(row=>[row.revision,row]));
+   for(const row of folderHistory){const old=merged.get(row.revision);if(!old||row.savedAt>old.savedAt)merged.set(row.revision,row);}
+   const history=[...merged.values()].sort((a,b)=>a.revision-b.revision);
+   if(history.length>maxFolderHistory)throw new LocalFailure('INVALID','El historial combinado supera el máximo permitido.');
+   const project:LocalProject={...existing,folderHistory:history};
+   return {state:{...s,projects:s.projects.map(p=>p.id===id?project:p)},project};
+  }
+  const createdAt=folderHistory.reduce((earliest,row)=>row.savedAt<earliest?row.savedAt:earliest,latest.savedAt);
+  const project:LocalProject={schema:1,id,revision,brief,createdAt,updatedAt:latest.savedAt,folderHistory};
+  return {state:{...s,projects:[project,...s.projects]},project};
  }
  case 'spec.confirm':{
   const current=s.projects.find(p=>p.id===command.id);

@@ -7,7 +7,7 @@ import {desktopHost} from './native';
 import {RequirementsImport} from './requirements-import-view';
 import {requirementsHash} from './requirements-import';
 import {LocalSpec} from './spec-view';
-import {ProjectFolder} from './folder-view';
+import {FolderHistoryList,OpenProjectFolder,ProjectFolder} from './folder-view';
 import './view.css';
 function RequirementsOriginNote({brief,remove}:{brief:Brief;remove?:()=>void}){
  const {requirements,requirementsOrigin:origin}=brief;
@@ -33,7 +33,7 @@ function BriefFields({value,onChange}:{value:Brief;onChange:(v:Brief)=>void}){
  <label className="field">Plataforma<select value={value.platform} onChange={e=>onChange({...value,platform:e.target.value as Brief['platform']})}>{platforms.map(p=><option key={p}>{p}</option>)}</select></label></>;
 }
 export function LocalWorkspace({path}:{path:string}){
- const [restore,setRestore]=useState(false);
+ const [restore,setRestore]=useState(false),[openFolder,setOpenFolder]=useState(false);
  const isDraft=path==='/local/crear';
  const projectId=/^\/local\/proyecto\/(local-[a-f0-9-]{36})$/.exec(path)?.[1];
  const isHome=path==='/local';
@@ -41,7 +41,7 @@ export function LocalWorkspace({path}:{path:string}){
  useEffect(()=>{let active=true;indexedProjects.read().then(s=>{if(active){setState(s);setReadError('');}}).catch(e=>{if(active)setReadError(failText(e));});return()=>{active=false;};},[readAttempt]);
  const project=state?.projects.find(p=>p.id===projectId);
  return <div className="local-shell"><header className="top"><div className="row"><span aria-hidden className="brandmark">F</span><a className="local-brand" href={base}>FábricaTech</a><Badge tone="good">Modo local</Badge></div><a className="button" href="#/inicio">Volver a demostración</a></header>
- <main className="main local-main"><nav className="row local-nav" aria-label="Espacio local"><a className="button" href={base} aria-current={isHome?'page':undefined}>Mis proyectos locales</a><a className="button primary" href={base+'/crear'} aria-current={isDraft?'page':undefined}>Crear proyecto local</a>{isHome&&<button className="button" onClick={()=>setRestore(true)}>Recuperar una copia</button>}</nav>
+ <main className="main local-main"><nav className="row local-nav" aria-label="Espacio local"><a className="button" href={base} aria-current={isHome?'page':undefined}>Mis proyectos locales</a><a className="button primary" href={base+'/crear'} aria-current={isDraft?'page':undefined}>Crear proyecto local</a>{isHome&&<button className="button" onClick={()=>setRestore(true)}>Recuperar una copia</button>}{isHome&&desktopHost()&&<button className="button" onClick={()=>setOpenFolder(true)}>Abrir proyecto desde carpeta</button>}</nav>
  <p className="muted">{desktopHost()?'Los proyectos quedan en el almacenamiento de esta app. Los respaldos se guardan en la carpeta que elijas.':'Los datos quedan en este navegador y perfil. No se sincronizan ni se envían.'} No pegues claves ni datos confidenciales.</p>
  {readError?<Card title="Almacenamiento no disponible"><Notice error>{readError}</Notice><button className="button" onClick={()=>{setReadError('');setReadAttempt(x=>x+1)}}>Reintentar lectura</button></Card>:!state?<p role="status">Abriendo el espacio local…</p>:isHome?
  <><h1>Mis proyectos locales</h1>{state.projects.length?<div className="grid">{state.projects.map(p=><Card key={p.id} title={p.brief.name}><Badge>En preparación</Badge><p className="spacer">{p.brief.idea}</p><p className="muted">{p.brief.platform} · revisión {p.revision}</p><a className="button" href={projectUrl(p.id)}>Abrir proyecto: {p.brief.name}</a></Card>)}</div>:<Card title="Todavía no tienes proyectos guardados"><p>Parte por definir qué quieres crear. No se ejecutará código.</p><a href={base+'/crear'}>Empezar un proyecto local</a></Card>}
@@ -49,6 +49,7 @@ export function LocalWorkspace({path}:{path:string}){
  isDraft?<LocalEditor key="draft" title="Crear proyecto local" initial={state.draft.brief} revision={state.draft.revision} update={setState}/>:
  project?<LocalProjectView key={project.id} project={project} update={setState}/>:
  <Card title="Proyecto no encontrado"><p>Este identificador no corresponde a un proyecto guardado en este perfil.</p><a href={base}>Volver a mis proyectos locales</a></Card>}
+ {openFolder&&<OpenProjectFolder close={()=>setOpenFolder(false)} opened={(s,id)=>{setState(s);setOpenFolder(false);location.hash=projectUrl(id);}}/>}
  {restore&&<RestoreDialog close={()=>setRestore(false)} restored={(s,id)=>{setState(s);setRestore(false);location.hash=projectUrl(id);}}/>}
  </main><footer className="statusbar muted">Almacenamiento local · Sin ejecución, publicación ni IA conectadas</footer></div>;
 }
@@ -57,7 +58,7 @@ function LocalProjectView({project,update}:{project:LocalProject;update:(s:Local
  const showDate=(x:string)=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short'}).format(new Date(x));
  if(editing)return <LocalEditor title="Editar proyecto local" initial={project.brief} revision={project.revision} project={project} update={update} done={()=>setEditing(false)}/>;
  return <><h1>{project.brief.name}</h1><div className="local-detail"><Card title="Definición guardada"><dl><dt>Qué quieres crear</dt><dd>{project.brief.idea}</dd><dt>Quién lo usará</dt><dd>{project.brief.audience}</dd><dt>Qué debe hacer</dt><dd>{project.brief.requirements}<RequirementsOriginNote brief={project.brief}/></dd><dt>Plataforma</dt><dd>{project.brief.platform}</dd></dl><button className="button primary" onClick={()=>setEditing(true)}>Editar proyecto</button></Card>
- <Card title="Estado y revisión"><Badge>En preparación</Badge><dl><dt>Revisión actual</dt><dd>{project.revision}</dd><dt>Último guardado</dt><dd>{showDate(project.updatedAt)}</dd></dl><p>No hay ejecución ni repositorio de proyecto inicializados.</p><BackupActions project={project}/><ProjectFolder project={project}/></Card></div><LocalSpec project={project} update={update}/></>;
+ <Card title="Estado y revisión"><Badge>En preparación</Badge><dl><dt>Revisión actual</dt><dd>{project.revision}</dd><dt>Último guardado</dt><dd>{showDate(project.updatedAt)}</dd></dl><p>No hay ejecución ni repositorio de proyecto inicializados.</p><BackupActions project={project}/><ProjectFolder project={project}/>{project.folderHistory&&<details className="local-copy-change"><summary>Último historial leído de carpeta</summary><FolderHistoryList history={project.folderHistory}/></details>}</Card></div><LocalSpec project={project} update={update}/></>;
 }
 function LocalEditor({title,initial,revision,project,update,done}:{title:string;initial:Brief;revision:number;project?:LocalProject;update:(s:LocalState)=>void;done?:()=>void}){
  const [brief,setBrief]=useState({...emptyBrief,...initial}),[baseRevision,setBaseRevision]=useState(revision),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[conflict,setConflict]=useState<{state:LocalState;current:Brief;revision:number}|null>(null);
