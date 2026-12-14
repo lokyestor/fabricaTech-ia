@@ -84,3 +84,20 @@ Por apertura se examinan como máximo 1.024 entradas de la carpeta interna,
 de las que hasta 256 pueden ser archivos de historial. El selector del
 sistema se prueba en GitHub por compilación; la interfaz y el núcleo de
 archivos se prueban por separado en Chromium y Rust.
+
+
+## Guardar revisiones sin volver a elegir carpeta
+
+En el detalle del proyecto, **Activar guardado en carpeta** pide confirmación
+y abre el selector nativo. Registra la carpeta y verifica una copia de la
+revisión actual. Después **Guardar cambios** guarda primero en la app y, si
+hubo una revisión nueva, intenta crear su copia en esa carpeta. No se
+escriben borradores ni ediciones sin confirmar. Repetir una revisión idéntica
+no crea otra copia; una versión distinta o posterior en la carpeta impide
+que se sobrescriba. Si la carpeta no se puede verificar, la edición sigue
+guardada en la app y se ofrece reintentar con su revisión actual.
+
+El vínculo existe **solo durante esa sesión de la aplicación de escritorio**.
+Puede desactivarse o cambiarse sin borrar ninguna copia. Una vez cerrada la
+app, no se escribe en la carpeta hasta activarlo nuevamente. Esto no es
+sincronización, almacenamiento permanente de rutas ni un historial Git.

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use tauri::AppHandle;
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}};
+use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
@@ -44,10 +45,54 @@ async fn workspace_open_project_folder(app: AppHandle) -> Result<Option<fabricat
     }).await.map_err(|_| "No se pudo abrir la carpeta del proyecto.".to_string())?
 }
 
+// Folder capabilities are kept in the native process for this session only.
+#[derive(Clone, Default)]
+struct SessionFolders(Arc<Mutex<HashMap<String, PathBuf>>>);
+
+#[tauri::command]
+async fn workspace_link_folder(app: AppHandle, state: State<'_, SessionFolders>, project_id: String, raw: String) -> Result<Option<bool>, String> {
+    if project_id.len()!=42 || raw.len()>fabricatech_workspace::LIMIT_BYTES { return Err("El proyecto no es válido.".into()); }
+    let folders=state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder)=app.dialog().file().set_title("Elige dónde guardar las revisiones de este proyecto").blocking_pick_folder() else { return Ok(None); };
+        let path=folder.into_path().map_err(|_|"Elige una carpeta local.".to_string())?;
+        let mut map=folders.0.lock().map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?;
+        let path=std::fs::canonicalize(path).map_err(|_|"No pude abrir la carpeta elegida.".to_string())?;
+        fabricatech_workspace::prepare_project_folder(&path,&project_id).map_err(|e|e.to_string())?;
+        fabricatech_workspace::save_linked_revision(&path,&raw).map_err(|e|e.to_string())?;
+        map.insert(project_id,path);
+        Ok(Some(true))
+    }).await.map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?
+}
+
+#[tauri::command]
+fn workspace_link_status(state: State<'_, SessionFolders>, project_id: String) -> Result<bool,String> {
+    let map=state.inner().0.lock().map_err(|_|"No pude consultar la carpeta del proyecto.".to_string())?;
+    Ok(map.contains_key(&project_id))
+}
+
+#[tauri::command]
+fn workspace_unlink_folder(state: State<'_, SessionFolders>, project_id: String) -> Result<(),String> {
+    let mut map=state.inner().0.lock().map_err(|_|"No pude desactivar el guardado en carpeta.".to_string())?;
+    map.remove(&project_id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn workspace_save_linked_revision(state: State<'_, SessionFolders>, project_id: String, raw: String) -> Result<Option<bool>,String> {
+    let folders=state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let map=folders.0.lock().map_err(|_|"No pude acceder al guardado en carpeta.".to_string())?;
+        let Some(path)=map.get(&project_id) else { return Ok(None); };
+        fabricatech_workspace::save_linked_revision(path,&raw).map(Some).map_err(|e|e.to_string())
+    }).await.map_err(|_|"No se pudo guardar la revisión en carpeta.".to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder])
+        .manage(SessionFolders::default())
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

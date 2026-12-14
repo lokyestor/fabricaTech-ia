@@ -62,6 +62,7 @@ pub enum WorkspaceError {
     NoCheckpoints,
     HistoryConflict,
     HistoryLimit,
+    IncompleteHistory,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -75,6 +76,7 @@ impl std::fmt::Display for WorkspaceError {
             Self::NoCheckpoints => "No hay copias verificadas de este proyecto en la carpeta. Guarda primero una copia en ella.",
             Self::HistoryConflict => "Hay copias distintas con el mismo número de revisión. No se eligió ninguna automáticamente.",
             Self::HistoryLimit => "La carpeta contiene demasiadas entradas para comprobar su historial.",
+            Self::IncompleteHistory => "Hay copias no verificadas en la carpeta. Conservé la edición local y no agregué una revisión allí.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",
         })
     }
@@ -239,9 +241,16 @@ pub struct FolderHistory {
     pub latest_raw: String,
     pub entries: Vec<HistoryEntry>,
     pub skipped: u32,
+    #[serde(skip)]
+    scanned: usize,
+    #[serde(skip)]
+    folder_entries: usize,
 }
 
 fn checkpoint_name(name: &str) -> bool {
+    if let Some(number)=name.strip_prefix("revision-").and_then(|x|x.strip_suffix(".json")) {
+        return number.len()==16 && number.bytes().all(|c|c.is_ascii_digit());
+    }
     let Some(value) = name.strip_prefix("checkpoint-").and_then(|x| x.strip_suffix(".json")) else { return false; };
     let Some((stamp, id)) = value.split_once('-') else { return false; };
     stamp.len() == 19 && stamp.bytes().enumerate().all(|(i,c)| match i {
@@ -258,9 +267,11 @@ pub fn open_project_folder(selected_root: &Path) -> Result<FolderHistory, Worksp
     let mut latest: Option<(u64, String, String)> = None;
     let mut skipped = 0;
     let mut scanned = 0;
+    let mut folder_entries = 0;
     for (i, entry) in fs::read_dir(&folder)?.enumerate() {
         if i >= MAX_FOLDER_ENTRIES { return Err(WorkspaceError::HistoryLimit); }
         let entry = entry?;
+        folder_entries += 1;
         if !entry.file_name().to_str().is_some_and(checkpoint_name) { continue; }
         scanned += 1;
         if scanned > MAX_HISTORY_SNAPSHOTS { return Err(WorkspaceError::HistoryLimit); }
@@ -280,9 +291,63 @@ pub fn open_project_folder(selected_root: &Path) -> Result<FolderHistory, Worksp
             latest = Some((revision,saved_at,raw));
         }
     }
-    let (_, _, latest_raw) = latest.ok_or(WorkspaceError::NoCheckpoints)?;
-    Ok(FolderHistory { latest_raw, skipped,
+    let (_, _, latest_raw) = latest.ok_or_else(|| {
+        if skipped>0 { WorkspaceError::IncompleteHistory }
+        else if folder_entries>=MAX_FOLDER_ENTRIES { WorkspaceError::HistoryLimit }
+        else { WorkspaceError::NoCheckpoints }
+    })?;
+    Ok(FolderHistory { latest_raw, skipped, scanned, folder_entries,
         entries: revisions.into_iter().map(|(revision, (_,saved_at))| HistoryEntry{revision,saved_at}).collect() })
+}
+
+/// Call only on an already selected and verified project folder. No directories are created here.
+pub fn save_linked_revision(selected_root: &Path, raw: &str) -> Result<bool, WorkspaceError> {
+    let copy=validate(raw)?.payload;
+    let root=checked_root(selected_root)?;
+    let folder=canonical_child(&root)?;
+    check_manifest(&folder.join(MANIFEST_NAME),&copy.source_id)?;
+    match open_project_folder(&root) {
+        Ok(existing) => {
+            if existing.skipped>0 { return Err(WorkspaceError::IncompleteHistory); }
+            let old=validate(&existing.latest_raw)?.payload;
+            if old.source_revision>copy.source_revision { return Err(WorkspaceError::HistoryConflict); }
+            if old.source_revision==copy.source_revision {
+                same_revision(&old,&copy)?;
+                return Ok(false);
+            }
+            if existing.scanned>=MAX_HISTORY_SNAPSHOTS || existing.folder_entries>=MAX_FOLDER_ENTRIES { return Err(WorkspaceError::HistoryLimit); }
+        }
+        Err(WorkspaceError::NoCheckpoints) => {}
+        Err(e) => return Err(e),
+    }
+    let path=folder.join(format!("revision-{:016}.json",copy.source_revision));
+    let temp=folder.join(format!(".pending-revision-{}",Uuid::new_v4()));
+    let mut file=OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let published=(|| -> Result<bool,WorkspaceError> {
+        file.write_all(raw.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        canonical_child(&root)?;
+        check_manifest(&folder.join(MANIFEST_NAME),&copy.source_id)?;
+        match fs::hard_link(&temp,&path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    })();
+    let _=fs::remove_file(&temp);
+    let created=published?;
+    let (_,written)=read_verified_snapshot(&path)?;
+    same_revision(&written.payload,&copy)?;
+    Ok(created)
+}
+
+fn same_revision(a: &Payload, b: &Payload) -> Result<(),WorkspaceError> {
+    if a.source_id!=b.source_id || a.source_revision!=b.source_revision
+        || serde_json::to_vec(&a.brief).map_err(|_|WorkspaceError::Invalid)?!=serde_json::to_vec(&b.brief).map_err(|_|WorkspaceError::Invalid)? {
+        return Err(WorkspaceError::HistoryConflict);
+    }
+    Ok(())
 }
 
 /// Only call with a path chosen by the user in a native folder dialog.
@@ -440,6 +505,37 @@ mod tests {
         save_snapshot(&dir.0,&variant(2,"2026-12-14T20:00:00.000Z","Una edición",false)).unwrap();
         save_snapshot(&dir.0,&variant(2,"2026-12-14T21:00:00.000Z","Otra edición",false)).unwrap();
         assert!(matches!(open_project_folder(&dir.0),Err(WorkspaceError::HistoryConflict)));
+    }
+    #[test]
+    fn linked_checkpoint_is_idempotent_and_never_overwrites_a_revision() {
+        let dir=Scratch::new();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        let a=variant(1,"2026-12-14T20:00:00.000Z","Primera",false);
+        let b=variant(2,"2026-12-14T21:00:00.000Z","Segunda",false);
+        assert!(save_linked_revision(&dir.0,&a).is_err());
+        assert!(!dir.0.join(".assembler").exists());
+        prepare_project_folder(&dir.0,&id).unwrap();
+        assert!(save_linked_revision(&dir.0,&a).unwrap());
+        assert!(!save_linked_revision(&dir.0,&variant(1,"2026-12-14T21:00:00.000Z","Primera",false)).unwrap());
+        assert!(save_linked_revision(&dir.0,&b).unwrap());
+        assert!(matches!(save_linked_revision(&dir.0,&a),Err(WorkspaceError::HistoryConflict)));
+        assert!(matches!(save_linked_revision(&dir.0,&variant(2,"2026-12-14T22:00:00.000Z","Distinta",false)),Err(WorkspaceError::HistoryConflict)));
+        let history=open_project_folder(&dir.0).unwrap();
+        assert_eq!(history.latest_raw,b);
+        assert_eq!(history.entries.len(),2);
+        assert_eq!(fs::read_to_string(dir.0.join(".assembler/revision-0000000000000001.json")).unwrap(),a);
+    }
+    #[test]
+    fn missing_marker_or_unverifiable_history_cannot_accept_an_automatic_write() {
+        let dir=Scratch::new();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        prepare_project_folder(&dir.0,&id).unwrap();
+        fs::write(dir.0.join(".assembler/revision-0000000000000001.json"),"corrupta").unwrap();
+        assert!(matches!(save_linked_revision(&dir.0,&fixture()),Err(WorkspaceError::IncompleteHistory)));
+        assert!(!dir.0.join(".assembler/revision-0000000000000002.json").exists());
+        fs::remove_file(dir.0.join(".assembler").join(MANIFEST_NAME)).unwrap();
+        assert!(save_linked_revision(&dir.0,&fixture()).is_err());
+        assert!(!dir.0.join(".assembler").join(MANIFEST_NAME).exists());
     }
     #[test]
     fn saves_two_distinct_verified_copies() {

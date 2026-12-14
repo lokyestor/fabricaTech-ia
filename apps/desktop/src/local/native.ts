@@ -27,3 +27,14 @@ export async function inspectNativeFolder(){
   throw new LocalFailure('INVALID','La última copia no coincide con el historial.');
  return {snapshot,history,skipped:data.skipped};
 }
+
+export const nativeFolderLinked=(projectId:string)=>invoke<boolean>('workspace_link_status',{projectId});
+export const unlinkNativeFolder=(projectId:string)=>invoke<void>('workspace_unlink_folder',{projectId});
+export async function linkNativeFolder(project:LocalProject){
+ const raw=await makeSnapshot(project,new Date().toISOString());
+ return invoke<boolean|null>('workspace_link_folder',{projectId:project.id,raw});
+}
+export async function saveLinkedRevision(project:LocalProject){
+ const raw=await makeSnapshot(project,new Date().toISOString());
+ return invoke<boolean|null>('workspace_save_linked_revision',{projectId:project.id,raw});
+}

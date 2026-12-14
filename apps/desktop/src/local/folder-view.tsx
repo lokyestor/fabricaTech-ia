@@ -1,8 +1,8 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Modal,Notice} from '../components';
 import {LocalFailure,type HistoryEntry,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
-import {desktopHost,prepareNativeFolder,inspectNativeFolder} from './native';
+import {desktopHost,prepareNativeFolder,inspectNativeFolder,nativeFolderLinked,unlinkNativeFolder,linkNativeFolder,saveLinkedRevision} from './native';
 
 export function ProjectFolder({project}:{project:LocalProject}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[error,setError]=useState('');
@@ -66,4 +66,58 @@ export function OpenProjectFolder({close,opened}:{close:()=>void;opened:(state:L
  <button type="button" className="button primary" disabled={busy} onClick={()=>void open()}>Abrir revisión verificada</button>
  </section>}
  </Modal>;
+}
+
+export type FolderSaveNote={text:string;error?:boolean};
+export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:FolderSaveNote|null;onNote:(note:FolderSaveNote|null)=>void}){
+ const [linked,setLinked]=useState<boolean|null>(null),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[linkError,setLinkError]=useState('');
+ useEffect(()=>{
+  if(!desktopHost())return;
+  let active=true;
+  nativeFolderLinked(project.id).then(value=>{if(active)setLinked(value);}).catch(()=>{if(active)setLinked(null);});
+  return ()=>{active=false;};
+ },[project.id]);
+ if(!desktopHost())return null;
+ const explanation=(e:unknown,fallback:string)=>typeof e==='string'?e:fallback;
+ async function link(){
+  setBusy(true);setLinkError('');
+  try{
+   if(await linkNativeFolder(project)!==null){
+    setLinked(true);setConfirm(false);
+    onNote({text:'Guardado en carpeta activo. Se comprobó la revisión actual.'});
+   }
+  }catch(e){setLinkError(explanation(e,'No pude activar el guardado en la carpeta.'));}
+  finally{setBusy(false);}
+ }
+ async function stop(){
+  setBusy(true);
+  try{await unlinkNativeFolder(project.id);setLinked(false);onNote({text:'Guardado en carpeta desactivado. Las copias existentes se conservan.'});}
+  catch(e){onNote({text:explanation(e,'No pude desactivar el guardado en carpeta.'),error:true});}
+  finally{setBusy(false);}
+ }
+ async function retry(){
+  setBusy(true);
+  try{
+   const newest=(await indexedProjects.read()).projects.find(p=>p.id===project.id);
+   if(!newest)throw new Error();
+   const result=await saveLinkedRevision(newest);
+   if(result===null){setLinked(false);onNote({text:'No hay una carpeta activa en esta sesión. La edición sigue guardada en la app.',error:true});}
+   else onNote({text:'Revisión '+newest.revision+' verificada en la carpeta.'});
+  }catch(e){onNote({text:'La edición sigue guardada en la app. '+explanation(e,'No pude guardar una copia en la carpeta.'),error:true});}
+  finally{setBusy(false);}
+ }
+ return <div className="spacer">
+ <p className="muted">{linked?'Copia en carpeta activa en esta sesión.':'La copia automática en carpeta se activa solo para esta sesión.'}</p>
+ <div className="row">
+ <button type="button" className="button" disabled={busy} onClick={()=>{setConfirm(true);setLinkError('');}}>{linked?'Cambiar carpeta de revisiones':'Activar guardado en carpeta'}</button>
+ {linked&&<button type="button" className="button" disabled={busy} onClick={()=>void stop()}>Desactivar guardado en carpeta</button>}
+ {linked&&note?.error&&<button type="button" className="button" disabled={busy} onClick={()=>void retry()}>Reintentar copia en carpeta</button>}
+ </div>
+ {note&&<Notice error={note.error}>{note.text}</Notice>}
+ {confirm&&<Modal title="Activar guardado de revisiones en carpeta" close={()=>{if(!busy)setConfirm(false);}}>
+ <p>Al elegir la carpeta se verifica la revisión actual. Hasta que cierres la aplicación, cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
+ <p>Si una copia falla, la edición permanece guardada en la app y se muestra un aviso. No se guardan borradores ni cambios sin confirmar.</p>
+ {linkError&&<Notice error>{linkError}</Notice>}
+ <button type="button" className="button primary" disabled={busy} onClick={()=>void link()}>{busy?'Comprobando carpeta…':'Elegir carpeta para revisiones'}</button>
+ </Modal>}</div>;
 }

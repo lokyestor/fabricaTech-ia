@@ -356,3 +356,49 @@ test('un perfil limpio abre la última copia de carpeta y conserva su historial 
  const other=await context.newPage();
  await other.goto('/#/local');await expect(other.getByRole('link',{name:'Abrir proyecto: Catálogo en carpeta'})).toBeVisible();
 });
+
+test('editar guarda en carpeta solo al activarla; errores mantienen la edición y permiten reintentar',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  let linked=false;
+  let saves=0;
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args?:{projectId:string;raw?:string})=>{
+    if(!/^local-[a-f0-9-]{36}$/.test(args?.projectId??'')||Object.prototype.hasOwnProperty.call(args,'path'))throw Error('Parámetros no admitidos.');
+    if(command==='workspace_link_status')return linked;
+    if(command==='workspace_link_folder'){
+     if(JSON.parse(args!.raw!).payload.sourceRevision!==1)throw Error('Revisión inicial inesperada.');
+     linked=true;return true;
+    }
+    if(command==='workspace_unlink_folder'){linked=false;return;}
+    if(command==='workspace_save_linked_revision'){
+     if(!linked)return null;
+     if(JSON.parse(args!.raw!).payload.sourceRevision!==2)throw Error('Revisión de copia inesperada.');
+     if(++saves===1)throw 'La carpeta no está disponible.';
+     return true;
+    }
+    throw Error('Comando inesperado.');
+   }
+  }});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page,'Proyecto con copias');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Desactivar guardado en carpeta'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Activar guardado en carpeta'}).click();
+ await page.getByRole('button',{name:'Elegir carpeta para revisiones'}).click();
+ await expect(page.getByText('Guardado en carpeta activo. Se comprobó la revisión actual.')).toBeVisible();
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Revisar stock y precios.');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(page.getByRole('alert')).toContainText('Edición guardada en la app, pero la copia en carpeta falló.');
+ await expect(page.getByText('Revisar stock y precios.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Reintentar copia en carpeta'}).click();
+ await expect(page.getByText('Revisión 2 verificada en la carpeta.')).toBeVisible();
+ await page.getByRole('button',{name:'Desactivar guardado en carpeta'}).click();
+ await expect(page.getByText('Guardado en carpeta desactivado. Las copias existentes se conservan.')).toBeVisible();
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Revisar stock y precios después.');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(page.getByText('Revisar stock y precios después.',{exact:true})).toBeVisible();
+ await expect(page.getByRole('alert')).toHaveCount(0);
+});
