@@ -97,7 +97,8 @@ no crea otra copia; una versión distinta o posterior en la carpeta impide
 que se sobrescriba. Si la carpeta no se puede verificar, la edición sigue
 guardada en la app y se ofrece reintentar con su revisión actual.
 
-El vínculo existe **solo durante esa sesión de la aplicación de escritorio**.
-Puede desactivarse o cambiarse sin borrar ninguna copia. Una vez cerrada la
-app, no se escribe en la carpeta hasta activarlo nuevamente. Esto no es
-sincronización, almacenamiento permanente de rutas ni un historial Git.
+El vínculo se conserva tras cerrar la aplicación, solo en este equipo.
+Puede desactivarse o cambiarse sin borrar ninguna copia. Si la carpeta se
+mueve, se pierde acceso o cambia su manifiesto, no se vuelve a crear ni
+se escribe a ciegas: se conserva la edición local y se pide seleccionar la
+carpeta nuevamente. Esto no es sincronización ni un historial Git.

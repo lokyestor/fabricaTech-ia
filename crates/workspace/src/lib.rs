@@ -8,6 +8,8 @@ use std::{
 };
 use uuid::Uuid;
 
+pub mod folder_links;
+
 pub const LIMIT_BYTES: usize = 96 * 1024;
 const KIND: &str = "fabricatech.project.snapshot";
 
@@ -63,6 +65,7 @@ pub enum WorkspaceError {
     HistoryConflict,
     HistoryLimit,
     IncompleteHistory,
+    LinkedFolderUnavailable,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -77,6 +80,7 @@ impl std::fmt::Display for WorkspaceError {
             Self::HistoryConflict => "Hay copias distintas con el mismo número de revisión. No se eligió ninguna automáticamente.",
             Self::HistoryLimit => "La carpeta contiene demasiadas entradas para comprobar su historial.",
             Self::IncompleteHistory => "Hay copias no verificadas en la carpeta. Conservé la edición local y no agregué una revisión allí.",
+            Self::LinkedFolderUnavailable => "La carpeta vinculada no está disponible o cambió. Selecciónala otra vez.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",
         })
     }
@@ -536,6 +540,44 @@ mod tests {
         fs::remove_file(dir.0.join(".assembler").join(MANIFEST_NAME)).unwrap();
         assert!(save_linked_revision(&dir.0,&fixture()).is_err());
         assert!(!dir.0.join(".assembler").join(MANIFEST_NAME).exists());
+    }
+    #[test]
+    fn folder_link_survives_reopening_and_unlink_preserves_checkpoints() {
+        let data=Scratch::new();let folder=Scratch::new();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        let a=variant(1,"2026-12-14T20:00:00.000Z","Primera",false);
+        let b=variant(2,"2026-12-14T21:00:00.000Z","Segunda",false);
+        assert!(!folder_links::has_folder_link(&data.0,&id).unwrap());
+        folder_links::activate(&data.0,&folder.0,&id,&a).unwrap();
+        let reopened_store=data.0.to_path_buf();
+        assert!(folder_links::has_folder_link(&reopened_store,&id).unwrap());
+        assert_eq!(folder_links::save(&reopened_store,&id,&b).unwrap(),Some(true));
+        folder_links::deactivate(&reopened_store,&id).unwrap();
+        assert_eq!(folder_links::save(&reopened_store,&id,&b).unwrap(),None);
+        assert_eq!(open_project_folder(&folder.0).unwrap().latest_raw,b);
+    }
+    #[test]
+    fn missing_linked_folder_is_not_recreated_or_silently_changed() {
+        let data=Scratch::new();let folder=Scratch::new();let moved=Scratch::new();
+        let chosen=folder.0.join("Proyecto original");
+        fs::create_dir(&chosen).unwrap();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        let raw=fixture();
+        folder_links::activate(&data.0,&chosen,&id,&raw).unwrap();
+        fs::rename(&chosen,moved.0.join("Proyecto movido")).unwrap();
+        assert!(matches!(folder_links::save(&data.0,&id,&raw),Err(WorkspaceError::LinkedFolderUnavailable)));
+        assert!(!chosen.exists());
+        folder_links::activate(&data.0,&moved.0.join("Proyecto movido"),&id,&raw).unwrap();
+        assert_eq!(folder_links::save(&data.0,&id,&raw).unwrap(),Some(false));
+    }
+    #[test]
+    fn binding_rejects_checkpoint_for_different_identity_before_writing() {
+        let data=Scratch::new();let folder=Scratch::new();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        let other=variant(1,"2026-12-14T20:00:00.000Z","Otro proyecto",true);
+        assert!(matches!(folder_links::activate(&data.0,&folder.0,&id,&other),Err(WorkspaceError::Invalid)));
+        assert!(!folder.0.join(".assembler").exists());
+        assert_eq!(fs::read_dir(data.0.clone()).unwrap().count(),0);
     }
     #[test]
     fn saves_two_distinct_verified_copies() {

@@ -101,13 +101,13 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
    const newest=(await indexedProjects.read()).projects.find(p=>p.id===project.id);
    if(!newest)throw new Error();
    const result=await saveLinkedRevision(newest);
-   if(result===null){setLinked(false);onNote({text:'No hay una carpeta activa en esta sesión. La edición sigue guardada en la app.',error:true});}
+   if(result===null){setLinked(false);onNote({text:'No hay una carpeta vinculada. La edición sigue guardada en la app.',error:true});}
    else onNote({text:'Revisión '+newest.revision+' verificada en la carpeta.'});
   }catch(e){onNote({text:'La edición sigue guardada en la app. '+explanation(e,'No pude guardar una copia en la carpeta.'),error:true});}
   finally{setBusy(false);}
  }
  return <div className="spacer">
- <p className="muted">{linked?'Copia en carpeta activa en esta sesión.':'La copia automática en carpeta se activa solo para esta sesión.'}</p>
+ <p className="muted">{linked?'Copia en carpeta activada en este equipo.':'La copia automática en carpeta es opcional.'}</p>
  <div className="row">
  <button type="button" className="button" disabled={busy} onClick={()=>{setConfirm(true);setLinkError('');}}>{linked?'Cambiar carpeta de revisiones':'Activar guardado en carpeta'}</button>
  {linked&&<button type="button" className="button" disabled={busy} onClick={()=>void stop()}>Desactivar guardado en carpeta</button>}
@@ -115,7 +115,7 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
  </div>
  {note&&<Notice error={note.error}>{note.text}</Notice>}
  {confirm&&<Modal title="Activar guardado de revisiones en carpeta" close={()=>{if(!busy)setConfirm(false);}}>
- <p>Al elegir la carpeta se verifica la revisión actual. Hasta que cierres la aplicación, cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
+ <p>Al elegir la carpeta se verifica la revisión actual. La app recuerda tu elección en este equipo. Cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
  <p>Si una copia falla, la edición permanece guardada en la app y se muestra un aviso. No se guardan borradores ni cambios sin confirmar.</p>
  {linkError&&<Notice error>{linkError}</Notice>}
  <button type="button" className="button primary" disabled={busy} onClick={()=>void link()}>{busy?'Comprobando carpeta…':'Elegir carpeta para revisiones'}</button>

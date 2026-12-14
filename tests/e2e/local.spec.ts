@@ -360,7 +360,7 @@ test('un perfil limpio abre la última copia de carpeta y conserva su historial 
 test('editar guarda en carpeta solo al activarla; errores mantienen la edición y permiten reintentar',async({page})=>{
  await page.addInitScript(()=>{
   Object.defineProperty(window,'isTauri',{value:true});
-  let linked=false;
+  let linked=localStorage.getItem('simulated-native-folder-link')==='active';
   let saves=0;
   Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
    invoke:async(command:string,args?:{projectId:string;raw?:string})=>{
@@ -368,9 +368,9 @@ test('editar guarda en carpeta solo al activarla; errores mantienen la edición 
     if(command==='workspace_link_status')return linked;
     if(command==='workspace_link_folder'){
      if(JSON.parse(args!.raw!).payload.sourceRevision!==1)throw Error('Revisión inicial inesperada.');
-     linked=true;return true;
+     linked=true;localStorage.setItem('simulated-native-folder-link','active');return true;
     }
-    if(command==='workspace_unlink_folder'){linked=false;return;}
+    if(command==='workspace_unlink_folder'){linked=false;localStorage.removeItem('simulated-native-folder-link');return;}
     if(command==='workspace_save_linked_revision'){
      if(!linked)return null;
      if(JSON.parse(args!.raw!).payload.sourceRevision!==2)throw Error('Revisión de copia inesperada.');
@@ -387,6 +387,8 @@ test('editar guarda en carpeta solo al activarla; errores mantienen la edición 
  await page.getByRole('button',{name:'Activar guardado en carpeta'}).click();
  await page.getByRole('button',{name:'Elegir carpeta para revisiones'}).click();
  await expect(page.getByText('Guardado en carpeta activo. Se comprobó la revisión actual.')).toBeVisible();
+ await page.reload();
+ await expect(page.getByText('Copia en carpeta activada en este equipo.')).toBeVisible();
  await page.getByRole('button',{name:'Editar proyecto'}).click();
  await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Revisar stock y precios.');
  await page.getByRole('button',{name:'Guardar cambios'}).click();
