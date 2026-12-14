@@ -8,7 +8,7 @@ test('lee Markdown UTF-8 como texto literal y conserva saltos de línea',async()
  assert.deepEqual(source,{name:'requisitos.MD',text,sha256:await requirementsHash(text)});
 });
 test('no recorta el exceso ni acepta tipos, codificación o controles no admitidos',async()=>{
- await assert.rejects(readRequirementsFile(new File(['Texto'],'requisitos.html')),/TXT o Markdown/);
+ await assert.rejects(readRequirementsFile(new File(['Texto'],'requisitos.html')),/TXT, Markdown/);
  await assert.rejects(readRequirementsFile(new File([new Uint8Array([0xff])],'requisitos.md')),/UTF-8/);
  await assert.rejects(readRequirementsFile(new File(['a\u0000b'],'requisitos.txt')),/control/);
  await assert.rejects(readRequirementsFile(new File([' \r\n\t'],'requisitos.txt')),/no contiene/);

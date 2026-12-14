@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import {docxZip} from '../fixtures/docx';
 async function fillBrief(page:Page,name='Catálogo de prueba'){
  await page.getByRole('textbox',{name:'Nombre',exact:true}).fill(name);
  await page.getByRole('textbox',{name:'Qué quieres crear'}).fill('Una aplicación de catálogo.');
@@ -169,18 +170,18 @@ test('importar requisitos previsualiza texto literal y exige guardar para persis
  const text='# Catálogo\n<script>ejemplo</script>\n[Consulta](https://example.test)';
  const file={name:'catalogo.md',mimeType:'text/markdown',buffer:Buffer.from(text)};
  await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
- await dialog.getByLabel('Archivo de requisitos TXT o MD').setInputFiles(file);
+ await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles(file);
  const preview=dialog.getByRole('region',{name:'Texto de requisitos'});
  await expect(preview).toHaveText(text,{useInnerText:true});
  await expect(preview.locator('script,a')).toHaveCount(0);
  await dialog.getByRole('button',{name:'Cerrar'}).click();
  await expect(requirements).toHaveValue('Mostrar productos.');
  await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
- await dialog.getByLabel('Archivo de requisitos TXT o MD').setInputFiles(file);
- await dialog.getByLabel('Archivo de requisitos TXT o MD').setInputFiles({name:'incorrecto.pdf',mimeType:'application/pdf',buffer:Buffer.from('Ejemplo')});
+ await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles(file);
+ await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles({name:'incorrecto.pdf',mimeType:'application/pdf',buffer:Buffer.from('Ejemplo')});
  await expect(dialog.getByRole('alert')).toContainText('Selecciona un archivo TXT');
  await expect(dialog.getByRole('button',{name:'Reemplazar texto en el formulario'})).toHaveCount(0);
- await dialog.getByLabel('Archivo de requisitos TXT o MD').setInputFiles(file);
+ await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles(file);
  await dialog.getByRole('button',{name:'Reemplazar texto en el formulario'}).click();
  await expect(requirements).toHaveValue(text);
  const other=await context.newPage();
@@ -238,4 +239,26 @@ test('ficha de requisitos seleccionable y reabrible; un cambio exige reconfirmac
  await page.getByRole('button',{name:'Revisar requisitos'}).click();
  await dialog.getByRole('button',{name:'Confirmar 1 requisito'}).click();
  await expect(page.getByText('Confirmada para la revisión 2')).toBeVisible();
+});
+
+test('Word local extrae texto y tablas sin descargar recursos externos',async({page,context})=>{
+ const external:string[]=[];
+ context.on('request',request=>{if(!request.url().startsWith('http://127.0.0.1:4173'))external.push(request.url());});
+ await page.goto('/#/local/crear');await fillBrief(page,'Proyecto desde Word');
+ await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Archivo de requisitos TXT, MD o DOCX').setInputFiles({
+  name:'catálogo.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:Buffer.from(await docxZip())
+ });
+ await expect(dialog.getByRole('region',{name:'Texto de requisitos'})).toHaveText('Catálogo & ventas\nConsultar precios\nVer stock',{useInnerText:true});
+ await expect(dialog.getByRole('link')).toHaveCount(0);
+ await dialog.getByRole('button',{name:'Reemplazar texto en el formulario'}).click();
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByText('catálogo.docx',{exact:true})).toBeVisible();
+ await expect(page.getByText('Coincide con el texto importado',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('checkbox',{name:/Línea 1: Catálogo/}).uncheck();
+ await page.getByRole('button',{name:'Confirmar 2 requisitos'}).click();
+ await expect(page.getByText('Confirmada para la revisión 1')).toBeVisible();
+ expect(external).toEqual([]);
 });

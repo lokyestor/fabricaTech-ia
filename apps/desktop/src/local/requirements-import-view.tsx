@@ -16,8 +16,8 @@ export function RequirementsImport({current,close,apply}:{current:string;close:(
   finally{if(selection.current===request)setBusy(false);}
  }
  return <Modal title="Cargar requisitos de archivo" close={()=>{if(!busy)close();}}>
- <p>Selecciona un TXT o Markdown en UTF-8. Se lee aquí, como texto, sin abrir enlaces ni ejecutar su contenido.</p>
- <label className="field">Archivo de requisitos TXT o MD<input type="file" accept=".txt,.md" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void load(file);}}/></label>
+ <p>Selecciona un TXT, Markdown o Word (.docx). Se importa solo el texto, sin abrir enlaces ni adjuntos. Revisa la vista previa: no incluye imágenes ni encabezados de página.</p>
+ <label className="field">Archivo de requisitos TXT, MD o DOCX<input type="file" accept=".txt,.md,.docx" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void load(file);}}/></label>
  {busy&&<p role="status">Leyendo el archivo…</p>}{error&&<Notice error>{error}</Notice>}
  {source&&<section className="card"><h3>Vista previa del archivo</h3><p className="local-copy-text">{source.name} · {source.text.length.toLocaleString('es-CL')} caracteres</p>
  <div className="local-requirements-preview" tabIndex={0} role="region" aria-label="Texto de requisitos">{source.text}</div>

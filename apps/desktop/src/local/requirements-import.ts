@@ -9,12 +9,18 @@ export async function requirementsHash(text:string){
 }
 
 export async function readRequirementsFile(file:File):Promise<RequirementsSource>{
- if(!/\.(txt|md)$/i.test(file.name))throw new LocalFailure('INVALID','Selecciona un archivo TXT o Markdown (.md).');
+ const docx=/\.docx$/i.test(file.name);
+ if(!docx&&!/\.(txt|md)$/i.test(file.name))throw new LocalFailure('INVALID','Selecciona un archivo TXT, Markdown (.md) o Word (.docx).');
  if(!validSourceName(file.name))throw new LocalFailure('INVALID','El nombre del archivo contiene caracteres no admitidos o es demasiado largo. Renómbralo e inténtalo de nuevo.');
- if(file.size>maxRequirementsFileBytes)throw new LocalFailure('INVALID','El archivo supera el límite de 32 KB.');
  let text:string;
- try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
- catch{throw new LocalFailure('INVALID','No pude leer el archivo como texto UTF-8. Guárdalo en UTF-8 y vuelve a intentarlo.');}
+ if(docx){
+  const {readDocxText}=await import('./docx-text.ts');
+  text=await readDocxText(file);
+ }else{
+  if(file.size>maxRequirementsFileBytes)throw new LocalFailure('INVALID','El archivo supera el límite de 32 KB.');
+  try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
+  catch{throw new LocalFailure('INVALID','No pude leer el archivo como texto UTF-8. Guárdalo en UTF-8 y vuelve a intentarlo.');}
+ }
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(text))throw new LocalFailure('INVALID','El archivo contiene caracteres de control no admitidos en texto.');
  text=text.replace(/\r\n?/g,'\n').trim();
  if(!text)throw new LocalFailure('INVALID','El archivo no contiene requisitos.');
