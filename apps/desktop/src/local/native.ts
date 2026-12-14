@@ -10,3 +10,7 @@ export async function openNativeSnapshot(){
  const raw=await invoke<string|null>('workspace_open_snapshot');
  return raw===null?null:parseSnapshot(raw);
 }
+
+export async function prepareNativeFolder(project:LocalProject){
+ return invoke<boolean|null>('workspace_prepare_folder',{projectId:project.id});
+}

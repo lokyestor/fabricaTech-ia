@@ -23,10 +23,22 @@ async fn workspace_open_snapshot(app: AppHandle) -> Result<Option<String>, Strin
     }).await.map_err(|_| "No se pudo abrir el selector de escritorio.".to_string())?
 }
 
+#[tauri::command]
+async fn workspace_prepare_folder(app: AppHandle, project_id: String) -> Result<Option<bool>, String> {
+    if project_id.len() != 42 {
+        return Err("El identificador del proyecto no es válido.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = app.dialog().file().set_title("Elige la carpeta para identificar este proyecto").blocking_pick_folder() else { return Ok(None); };
+        let path = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
+        fabricatech_workspace::prepare_project_folder(&path, &project_id).map(Some).map_err(|e| e.to_string())
+    }).await.map_err(|_| "No se pudo abrir el selector de carpetas.".to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

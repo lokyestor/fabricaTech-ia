@@ -14,7 +14,7 @@ pantallas de demostración prueban el flujo visual, no sus motores.
 |---|---|---|
 | Interfaz, capítulo 44 | Prototipo verificable | 11 vistas, escenarios simulados y regresión en Chromium; quedan adaptadores reales. |
 | 0: base técnica | Parcial | App Tauri/Rust y React/TS, build Windows y contratos locales; faltan configuración, registro de eventos y ubicación de workspace persistente. |
-| 1: ciclo local | Parcial | Crear, guardar, reabrir, editar y recuperar respaldos; faltan workspace vinculado, estados completos, manifiesto y checkpoints Git por proyecto. |
+| 1: ciclo local | Parcial | Crear, guardar, reabrir, editar y recuperar respaldos; marcador nativo sin sobrescritura. Faltan ubicación vinculada, estados completos y checkpoints Git por proyecto. |
 | 2: requisitos | Parcial | TXT, Markdown, DOCX y PDF con texto, trazables; ficha selectiva confirmable, reabrible y exportable. Faltan normalización y política de proyecto, y trazabilidad completa por requisito. |
 | 3–7: base de integración y primera receta | Pendiente | No cuentan los conectores ni builds simulados; falta un flujo de referencia real y repetible. |
 | 8–15: controles, cambios, datos, portabilidad y diseño | Pendiente | Las vistas simuladas y respaldos locales no equivalen a controles, cápsulas o adaptadores certificados. |

@@ -18,10 +18,22 @@ el selector nativo. La copia se valida en Rust y vuelve a validarse en la
 interfaz antes de recuperarse como un proyecto nuevo. Si se cancela el diálogo,
 no se guarda ni importa nada.
 
-La interfaz solo tiene los dos comandos nativos de respaldo. La ventana
-no acepta una URL de navegación remota como destino de trabajo. No se ha
+La interfaz tiene comandos nativos de respaldo y de identificación de
+carpetas. El selector nativo devuelve la carpeta al núcleo, no al frontend.
+La ventana no acepta una URL de navegación remota como destino de trabajo. No se ha
 implementado todavía un gestor de carpetas persistente, ni una migración
 automática de IndexedDB del navegador al almacenamiento del escritorio.
+
+## Identificar la carpeta de un proyecto
+
+Desde el detalle, **Identificar carpeta de proyecto** pide una carpeta
+local y crea `.assembler/workspace-manifest.json` con el identificador
+del proyecto. El archivo se escribe aparte, se enlaza sin reemplazar y
+se vuelve a validar. Si ya pertenece al mismo proyecto, se reconoce sin
+escribir. Si pertenece a otro o existe un registro no válido, se conserva
+intacto. El sistema de archivos debe admitir enlaces duros (por ejemplo NTFS).
+Este paso no guarda una ruta persistente ni copia documentos, no convierte
+la carpeta en almacén automático y no sincroniza archivos.
 
 ## Pruebas
 - 14 pruebas de TypeScript, 24 de Chromium y 5 del núcleo Rust en Linux.

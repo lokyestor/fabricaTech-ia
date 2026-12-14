@@ -290,3 +290,34 @@ test('PDF local lee texto; un PDF sin texto no reemplaza requisitos',async({page
  expect(external).toEqual([]);
  expect(errors).toEqual([]);
 });
+
+test('identificar carpeta nativa no envía rutas ni la definición y respeta cancelar',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  let count=0;
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args?:{projectId?:string})=>{
+    if(command!=='workspace_prepare_folder'||Object.keys(args??{}).join(',')!=='projectId'||!/^local-[a-f0-9-]{36}$/.test(args?.projectId??''))throw Error('Parámetros no admitidos.');
+    count++;
+    if(count===1)return null;
+    if(count===2)throw 'La carpeta ya identifica otro proyecto.';
+    return count===3;
+   }
+  }});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page,'Proyecto de escritorio');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Identificar carpeta de proyecto'}).click();
+ const dialog=page.getByRole('dialog');
+ const choose=dialog.getByRole('button',{name:'Elegir carpeta'});
+ await choose.click();
+ await expect(choose).toBeEnabled();
+ await expect(page.getByText('Carpeta identificada para este proyecto.',{exact:true})).toHaveCount(0);
+ await choose.click();
+ await expect(dialog.getByRole('alert')).toContainText('identifica otro proyecto');
+ await choose.click();
+ await expect(page.getByText('Carpeta identificada para este proyecto.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Identificar carpeta de proyecto'}).click();
+ await choose.click();
+ await expect(page.getByText('Esa carpeta ya está identificada para este proyecto.',{exact:true})).toBeVisible();
+});

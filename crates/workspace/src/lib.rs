@@ -57,6 +57,7 @@ pub enum WorkspaceError {
     Invalid,
     Integrity,
     Destination,
+    DifferentProject,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -66,6 +67,7 @@ impl std::fmt::Display for WorkspaceError {
             Self::Invalid => "La copia no tiene el formato esperado.",
             Self::Integrity => "La copia no pasó la comprobación de integridad.",
             Self::Destination => "La carpeta de respaldo no es un destino permitido.",
+            Self::DifferentProject => "La carpeta ya identifica otro proyecto. Elige otra carpeta.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",
         })
     }
@@ -92,6 +94,11 @@ fn valid_origin(origin: &RequirementsOrigin) -> bool {
         && origin.sha256.len() == 64 && origin.sha256.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+fn valid_project_id(value: &str) -> bool {
+    value.strip_prefix("local-").and_then(|id| Uuid::parse_str(id).ok())
+        .is_some_and(|id| format!("local-{id}") == value)
+}
+
 fn validate(raw: &str) -> Result<Envelope, WorkspaceError> {
     if raw.len() > LIMIT_BYTES { return Err(WorkspaceError::TooLarge); }
     let env: Envelope = serde_json::from_str(raw).map_err(|_| WorkspaceError::Invalid)?;
@@ -99,9 +106,7 @@ fn validate(raw: &str) -> Result<Envelope, WorkspaceError> {
     let fields = [
         (&p.brief.name, 100), (&p.brief.idea, 4000), (&p.brief.audience, 500), (&p.brief.requirements, 8000),
     ];
-    let valid_id = p.source_id.strip_prefix("local-").and_then(|id| Uuid::parse_str(id).ok())
-        .is_some_and(|id| format!("local-{id}") == p.source_id);
-    if env.kind != KIND || p.schema != 1 || !valid_id || !timestamp_shape(&p.saved_at)
+    if env.kind != KIND || p.schema != 1 || !valid_project_id(&p.source_id) || !timestamp_shape(&p.saved_at)
         || !(1..=9_007_199_254_740_991).contains(&p.source_revision)
         || !matches!(p.brief.platform.as_str(), "Web" | "Móvil" | "Escritorio")
         || p.brief.requirements_origin.as_ref().is_some_and(|origin| !valid_origin(origin))
@@ -132,17 +137,86 @@ fn canonical_child(root: &Path) -> Result<PathBuf, WorkspaceError> {
     Ok(child)
 }
 
-/// Only call with a path chosen by the user in a native folder dialog.
-pub fn save_snapshot(selected_root: &Path, raw: &str) -> Result<String, WorkspaceError> {
-    let copy = validate(raw)?;
+const MANIFEST_LIMIT: u64 = 4096;
+const MANIFEST_NAME: &str = "workspace-manifest.json";
+const MANIFEST_KIND: &str = "fabricatech.workspace";
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct WorkspaceManifest {
+    kind: String,
+    schema: u8,
+    project_id: String,
+}
+
+fn checked_root(selected_root: &Path) -> Result<PathBuf, WorkspaceError> {
     let root = fs::canonicalize(selected_root)?;
     if !root.is_dir() { return Err(WorkspaceError::Destination); }
+    Ok(root)
+}
+
+fn init_subfolder(root: &Path) -> Result<PathBuf, WorkspaceError> {
     match fs::create_dir(root.join(".assembler")) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e.into()),
     }
-    let folder = canonical_child(&root)?;
+    canonical_child(root)
+}
+
+fn check_manifest(path: &Path, project_id: &str) -> Result<(), WorkspaceError> {
+    let meta = fs::symlink_metadata(path)?;
+    if redirected(&meta) || !meta.is_file() || meta.len() > MANIFEST_LIMIT {
+        return Err(WorkspaceError::Destination);
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?.take(MANIFEST_LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MANIFEST_LIMIT { return Err(WorkspaceError::TooLarge); }
+    let manifest: WorkspaceManifest = serde_json::from_slice(&bytes).map_err(|_| WorkspaceError::Invalid)?;
+    if manifest.kind != MANIFEST_KIND || manifest.schema != 1 { return Err(WorkspaceError::Invalid); }
+    if manifest.project_id != project_id { return Err(WorkspaceError::DifferentProject); }
+    Ok(())
+}
+
+/// Only call with a path chosen by the user in a native folder dialog.
+/// Creates a marker once. Existing foreign or unreadable markers are not replaced.
+pub fn prepare_project_folder(selected_root: &Path, project_id: &str) -> Result<bool, WorkspaceError> {
+    if !valid_project_id(project_id) { return Err(WorkspaceError::Invalid); }
+    let root = checked_root(selected_root)?;
+    let folder = init_subfolder(&root)?;
+    let path = folder.join(MANIFEST_NAME);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => { check_manifest(&path,project_id)?; return Ok(false); }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let marker=WorkspaceManifest { kind:MANIFEST_KIND.into(),schema:1,project_id:project_id.into() };
+    let data=serde_json::to_vec_pretty(&marker).map_err(|_| WorkspaceError::Invalid)?;
+    let temp=folder.join(format!(".pending-manifest-{}",Uuid::new_v4()));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let published = (|| -> Result<bool, WorkspaceError> {
+        file.write_all(&data)?;
+        file.sync_all()?;
+        drop(file);
+        canonical_child(&root)?;
+        match fs::hard_link(&temp,&path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    })();
+    let _ = fs::remove_file(&temp);
+    let created=published?;
+    canonical_child(&root)?;
+    check_manifest(&path,&marker.project_id)?;
+    Ok(created)
+}
+
+/// Only call with a path chosen by the user in a native folder dialog.
+pub fn save_snapshot(selected_root: &Path, raw: &str) -> Result<String, WorkspaceError> {
+    let copy = validate(raw)?;
+    let root = checked_root(selected_root)?;
+    let folder = init_subfolder(&root)?;
     let stamp: String = copy.payload.saved_at.chars().filter(|c| !matches!(c, '-' | ':' | '.')).collect();
     let id = Uuid::new_v4();
     let name = format!("checkpoint-{stamp}-{id}.json");
@@ -218,6 +292,31 @@ mod tests {
         assert_eq!(origin.name, "catálogo.md");
         assert!(matches!(validate(&raw.replace("catálogo.md", "../catálogo.md")), Err(WorkspaceError::Invalid)));
         assert!(matches!(validate(&raw.replace("catálogo.md", "otro.md")), Err(WorkspaceError::Integrity)));
+    }
+    #[test]
+    fn marks_a_folder_once_and_does_not_copy_project_text() {
+        let dir=Scratch::new();
+        fs::write(dir.0.join("mis-archivos.txt"),"conservar").unwrap();
+        let id=validate(&fixture()).unwrap().payload.source_id;
+        assert!(prepare_project_folder(&dir.0,&id).unwrap());
+        assert!(!prepare_project_folder(&dir.0,&id).unwrap());
+        let path=dir.0.join(".assembler").join(MANIFEST_NAME);
+        let original=fs::read_to_string(&path).unwrap();
+        assert!(!original.contains("Tienda vecinal"));
+        let other=format!("local-{}",Uuid::new_v4());
+        assert!(matches!(prepare_project_folder(&dir.0,&other),Err(WorkspaceError::DifferentProject)));
+        assert_eq!(fs::read_to_string(path).unwrap(),original);
+        assert_eq!(fs::read_to_string(dir.0.join("mis-archivos.txt")).unwrap(),"conservar");
+    }
+    #[test]
+    fn does_not_replace_an_invalid_workspace_manifest() {
+        let dir=Scratch::new();
+        let folder=init_subfolder(&dir.0).unwrap();
+        let path=folder.join(MANIFEST_NAME);
+        fs::write(&path,"desconocido").unwrap();
+        assert!(matches!(prepare_project_folder(&dir.0,"local-12345678-1234-1234-1234-123456789012"),Err(WorkspaceError::Invalid)));
+        assert_eq!(fs::read_to_string(path).unwrap(),"desconocido");
+        assert_eq!(fs::read_dir(folder).unwrap().count(),1);
     }
     #[test]
     fn saves_two_distinct_verified_copies() {
