@@ -311,7 +311,9 @@ mod tests {
     #[test]
     fn does_not_replace_an_invalid_workspace_manifest() {
         let dir=Scratch::new();
-        let folder=init_subfolder(&dir.0).unwrap();
+        // Seed a pre-existing malformed marker; the public API handles path normalization.
+        let folder=dir.0.join(".assembler");
+        fs::create_dir(&folder).unwrap();
         let path=folder.join(MANIFEST_NAME);
         fs::write(&path,"desconocido").unwrap();
         assert!(matches!(prepare_project_folder(&dir.0,"local-12345678-1234-1234-1234-123456789012"),Err(WorkspaceError::Invalid)));
