@@ -16,13 +16,17 @@ struct FolderLink {
 }
 
 fn store_dir(data: &Path, create: bool) -> Result<Option<PathBuf>, WorkspaceError> {
+    store_dir_named(data, create, STORE_DIR)
+}
+
+fn store_dir_named(data: &Path, create: bool, name: &str) -> Result<Option<PathBuf>, WorkspaceError> {
     if create { fs::create_dir_all(data)?; }
     let root=match checked_root(data) {
         Ok(root)=>root,
         Err(_) if !create && matches!(fs::symlink_metadata(data), Err(e) if e.kind()==std::io::ErrorKind::NotFound)=>return Ok(None),
         Err(e)=>return Err(e),
     };
-    let store=root.join(STORE_DIR);
+    let store=root.join(name);
     if create {
         match fs::create_dir(&store) {
             Ok(())=>{},
@@ -114,4 +118,172 @@ pub fn save(data:&Path, id:&str, raw:&str)->Result<Option<bool>,WorkspaceError>{
     let folder=canonical_child(&root).map_err(|_| WorkspaceError::LinkedFolderUnavailable)?;
     check_manifest(&folder.join(MANIFEST_NAME),id).map_err(|_| WorkspaceError::LinkedFolderUnavailable)?;
     super::save_linked_revision(&root,raw).map(Some)
+}
+
+const WORKTREE_STORE: &str = "code-folders-v1";
+const CODE_MARKER: &str = "fabricatech-code-folder.json";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all="camelCase")]
+struct CodeMarker {
+    kind: String,
+    schema: u8,
+    project_id: String,
+}
+fn load_code_link(data:&Path,id:&str)->Result<Option<FolderLink>,WorkspaceError>{
+    if !valid_project_id(id){return Err(WorkspaceError::Invalid);}
+    let Some(store)=store_dir_named(data,false,WORKTREE_STORE)? else{return Ok(None);};
+    read_link(&link_path(&store,id),id)
+}
+fn local_root(path:&Path)->Result<PathBuf,WorkspaceError>{
+    let meta=fs::symlink_metadata(path)?;
+    if redirected(&meta)||!meta.is_dir(){return Err(WorkspaceError::Destination);}
+    let root=checked_root(path)?;
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        match root.components().next() {
+            Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_) | Prefix::VerbatimDisk(_))=>{},
+            _=>return Err(WorkspaceError::Destination),
+        }
+    }
+    Ok(root)
+}
+fn worktree_name(id:&str)->String{format!("fabricatech-{id}")}
+fn check_code_root(root:&Path,id:&str)->Result<(),WorkspaceError>{
+    if root.file_name().and_then(|n|n.to_str()).is_none_or(|n|n!=worktree_name(id))
+        || local_root(root)?!=root {return Err(WorkspaceError::Destination);}
+    let source=root.join("codigo");
+    if local_root(&source)?.parent()!=Some(root){return Err(WorkspaceError::Destination);}
+    let marker=root.join(CODE_MARKER);
+    let meta=fs::symlink_metadata(&marker)?;
+    if redirected(&meta)||!meta.is_file()||meta.len()>4096{return Err(WorkspaceError::Destination);}
+    let mut bytes=Vec::new();
+    File::open(marker)?.take(4097).read_to_end(&mut bytes)?;
+    if bytes.len()>4096{return Err(WorkspaceError::Invalid);}
+    let value:CodeMarker=serde_json::from_slice(&bytes).map_err(|_|WorkspaceError::Invalid)?;
+    if value.kind!="fabricatech.code-folder"||value.schema!=1||value.project_id!=id{return Err(WorkspaceError::DifferentProject);}
+    Ok(())
+}
+pub fn has_code_folder(data:&Path,id:&str)->Result<bool,WorkspaceError>{
+    let Some(link)=load_code_link(data,id)? else{return Ok(false);};
+    check_code_root(&link.root,id).map_err(|_|WorkspaceError::WorktreeUnavailable)?;
+    Ok(true)
+}
+
+// selected_parent must come from the native chooser after explicit approval.
+pub fn create_code_folder(data:&Path,selected_parent:&Path,id:&str)->Result<(),WorkspaceError>{
+    if !valid_project_id(id){return Err(WorkspaceError::Invalid);}
+    let parent=local_root(selected_parent)?;
+    // Do not nest projects or create outputs within the app's own profile.
+    if parent.ancestors().any(|p|p.file_name().and_then(|n|n.to_str()).is_some_and(|n|n.starts_with("fabricatech-local-")))
+        || checked_root(data).is_ok_and(|profile|parent.starts_with(profile)){
+        return Err(WorkspaceError::Destination);
+    }
+    let root=parent.join(worktree_name(id));
+    if let Some(link)=load_code_link(data,id)?{
+        if link.root!=root{return Err(WorkspaceError::DifferentProject);}
+        return check_code_root(&root,id).map_err(|_|WorkspaceError::WorktreeUnavailable);
+    }
+    let store=store_dir_named(data,true,WORKTREE_STORE)?.ok_or(WorkspaceError::Destination)?;
+    let record=serde_json::to_vec(&FolderLink{schema:1,project_id:id.into(),root:root.clone()}).map_err(|_|WorkspaceError::Invalid)?;
+    if record.len()>MAX_RECORD{return Err(WorkspaceError::Invalid);}
+    // Validate writability without ever opening an existing record for writing.
+    let temp=store.join(format!(".pending-code-link-{}",Uuid::new_v4()));
+    let mut file=OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let result=(||->Result<(),WorkspaceError>{
+        file.write_all(&record)?;
+        file.sync_all()?;
+        drop(file);
+        if local_root(selected_parent)?!=parent{return Err(WorkspaceError::Destination);}
+        match fs::create_dir(&root){
+            Ok(())=>{
+                if local_root(&root)?.parent()!=Some(parent.as_path()){return Err(WorkspaceError::Destination);}
+                fs::create_dir(root.join("codigo"))?;
+                let marker=CodeMarker{kind:"fabricatech.code-folder".into(),schema:1,project_id:id.into()};
+                let bytes=serde_json::to_vec(&marker).map_err(|_|WorkspaceError::Invalid)?;
+                let mut out=OpenOptions::new().write(true).create_new(true).open(root.join(CODE_MARKER))?;
+                out.write_all(&bytes)?;
+                out.sync_all()?;
+            }
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{
+                // Reattach only previously initialized content; never create files in an existing directory.
+                check_code_root(&root,id)?;
+            }
+            Err(e)=>return Err(e.into()),
+        }
+        check_code_root(&root,id)?;
+        if store_dir_named(data,false,WORKTREE_STORE)?.as_deref()!=Some(store.as_path()){return Err(WorkspaceError::Destination);}
+        let link=link_path(&store,id);
+        match fs::hard_link(&temp,&link){
+            Ok(())=>Ok(()),
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists&&read_link(&link,id)?.is_some_and(|row|row.root==root)=>Ok(()),
+            Err(e)=>Err(e.into()),
+        }
+    })();
+    let _=fs::remove_file(temp);
+    result
+}
+
+#[cfg(test)]
+mod code_tests {
+    use super::*;
+    const A:&str="local-12345678-1234-1234-1234-123456789012";
+    const B:&str="local-12345678-1234-1234-1234-123456789013";
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new()->Self{
+            let root=std::env::temp_dir().join(format!("ft-worktree-{}",Uuid::new_v4()));
+            fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+    }
+    impl Drop for Scratch {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+
+    #[test]
+    fn persists_two_isolated_code_folders_and_keeps_existing_files() {
+        let dir=Scratch::new();
+        let data=dir.0.join("data");
+        let parent=dir.0.join("parent");
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join("propio.txt"),"mío").unwrap();
+        assert!(!has_code_folder(&data,A).unwrap());
+        assert!(!data.exists());
+        create_code_folder(&data,&parent,A).unwrap();
+        create_code_folder(&data,&parent,B).unwrap();
+        let first=parent.join(worktree_name(A));
+        let second=parent.join(worktree_name(B));
+        assert!(first.join("codigo").is_dir()&&second.join("codigo").is_dir());
+        assert!(has_code_folder(&data,A).unwrap()&&has_code_folder(&data,B).unwrap());
+        let third="local-12345678-1234-1234-1234-123456789014";
+        assert!(matches!(create_code_folder(&data,&first.join("codigo"),third),Err(WorkspaceError::Destination)));
+        assert!(matches!(create_code_folder(&data,&data,third),Err(WorkspaceError::Destination)));
+        fs::write(first.join("codigo").join("ejemplo.txt"),"existente").unwrap();
+        create_code_folder(&data,&parent,A).unwrap();
+        assert_eq!(fs::read_to_string(first.join("codigo").join("ejemplo.txt")).unwrap(),"existente");
+        assert_eq!(fs::read_to_string(parent.join("propio.txt")).unwrap(),"mío");
+    }
+
+    #[test]
+    fn refuses_collisions_and_missing_or_changed_markers() {
+        let dir=Scratch::new();
+        let data=dir.0.join("data");
+        let code=dir.0.join(worktree_name(A));
+        fs::create_dir(&code).unwrap();
+        fs::write(code.join("propio.txt"),"no tocar").unwrap();
+        assert!(create_code_folder(&data,&dir.0,A).is_err());
+        assert!(!code.join("codigo").exists());
+        assert!(!has_code_folder(&data,A).unwrap());
+        assert!(create_code_folder(&data,&dir.0,"../otro").is_err());
+        create_code_folder(&data,&dir.0,B).unwrap();
+        let second=dir.0.join(worktree_name(B));
+        fs::write(second.join(CODE_MARKER),"{}").unwrap();
+        assert!(matches!(has_code_folder(&data,B),Err(WorkspaceError::WorktreeUnavailable)));
+        assert!(create_code_folder(&data,&dir.0,B).is_err());
+        assert_eq!(fs::read_to_string(second.join(CODE_MARKER)).unwrap(),"{}");
+        fs::rename(&second,dir.0.join("movido")).unwrap();
+        assert!(has_code_folder(&data,B).is_err());
+        assert!(!second.exists());
+    }
 }

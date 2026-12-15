@@ -94,11 +94,35 @@ async fn workspace_save_linked_revision(app: AppHandle,state: State<'_, FolderLi
     }).await.map_err(|_|"No se pudo guardar la revisión en carpeta.".to_string())?
 }
 
+#[tauri::command]
+async fn workspace_code_status(app:AppHandle,state:State<'_,FolderLinksLock>,project_id:String)->Result<bool,String>{
+    let lock=state.inner().clone();
+    let data=app.path().app_local_data_dir().map_err(|_|"No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard=lock.0.lock().map_err(|_|"No se pudo consultar la carpeta de código.".to_string())?;
+        folder_links::has_code_folder(&data,&project_id).map_err(|e|e.to_string())
+    }).await.map_err(|_|"No se pudo consultar la carpeta de código.".to_string())?
+}
+
+#[tauri::command]
+async fn workspace_create_code_folder(app:AppHandle,state:State<'_,FolderLinksLock>,project_id:String)->Result<Option<bool>,String>{
+    if project_id.len()!=42{return Err("El identificador del proyecto no es válido.".into());}
+    let lock=state.inner().clone();
+    let data=app.path().app_local_data_dir().map_err(|_|"No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder)=app.dialog().file().set_title("Elige dónde crear la carpeta del código").blocking_pick_folder() else{return Ok(None);};
+        let parent=folder.into_path().map_err(|_|"Elige una carpeta local.".to_string())?;
+        let _guard=lock.0.lock().map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?;
+        folder_links::create_code_folder(&data,&parent,&project_id).map_err(|e|e.to_string())?;
+        Ok(Some(true))
+    }).await.map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(FolderLinksLock::default())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_code_status,workspace_create_code_folder])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

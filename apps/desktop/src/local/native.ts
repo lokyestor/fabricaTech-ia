@@ -38,3 +38,6 @@ export async function saveLinkedRevision(project:LocalProject){
  const raw=await makeSnapshot(project,new Date().toISOString());
  return invoke<boolean|null>('workspace_save_linked_revision',{projectId:project.id,raw});
 }
+
+export const nativeCodeFolderStatus=(projectId:string)=>invoke<boolean>('workspace_code_status',{projectId});
+export const createNativeCodeFolder=(projectId:string)=>invoke<boolean|null>('workspace_create_code_folder',{projectId});

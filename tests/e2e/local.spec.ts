@@ -630,3 +630,32 @@ test('una política corporativa se previsualiza, persiste aparte y se puede quit
  await dialog.getByRole('button',{name:'Guardar revisión de política'}).click();
  await expect(page.getByText('Referencia privada: politica-ficticia.txt')).toHaveCount(0);
 });
+
+test('la carpeta de código usa confirmación y un selector nativo sin enviar rutas ni requisitos',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  let choices=0;
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{invoke:async(command:string,args?:Record<string,unknown>)=>{
+   if(command==='workspace_link_status')return false;
+   if(command==='workspace_code_status'||command==='workspace_create_code_folder'){
+    if(Object.keys(args??{}).join(',')!=='projectId'||typeof args?.projectId!=='string'||!args.projectId.startsWith('local-'))throw Error('argumentos incorrectos');
+    if(command==='workspace_code_status')return sessionStorage.getItem('code-folder')==='yes';
+    if(++choices===1)return null;
+    sessionStorage.setItem('code-folder','yes');return true;
+   }
+   throw Error('fuera de alcance');
+  }}});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByText('Carpeta del código',{exact:true}).click();
+ await page.getByRole('button',{name:'Preparar carpeta del código'}).click();
+ const dialog=page.getByRole('dialog',{name:'Preparar carpeta del código'});
+ await dialog.getByRole('button',{name:'Elegir carpeta principal'}).click();
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('button',{name:'Elegir carpeta principal'}).click();
+ await expect(page.getByText('Carpeta de código preparada en este equipo.')).toBeVisible();
+ await page.reload();
+ await page.getByText('Carpeta del código',{exact:true}).click();
+ await expect(page.getByText('Carpeta de código preparada en este equipo.')).toBeVisible();
+});

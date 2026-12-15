@@ -103,3 +103,20 @@ Puede desactivarse o cambiarse sin borrar ninguna copia. Si la carpeta se
 mueve, se pierde acceso o cambia su manifiesto, no se vuelve a crear ni
 se escribe a ciegas: se conserva la edición local y se pide seleccionar la
 carpeta nuevamente. Esto no es sincronización ni un historial Git.
+
+## Carpeta independiente para código
+
+En el escritorio, **Carpeta del código → Preparar carpeta del código**
+pide elegir una carpeta principal. Crea una subcarpeta por identidad con
+`codigo/` y un marcador de FábricaTech. El vínculo se recuerda en el perfil
+de escritorio sin exponer rutas a la interfaz. La operación no escribe
+en la carpeta principal salvo para crear esa subcarpeta; no usa directorios
+de red en Windows y no sustituye colisiones ni archivos existentes.
+Si falta el marcador o la carpeta cambió, no se recrea automáticamente.
+Si se interrumpe la preparación y queda una carpeta incompleta, no se
+reutiliza a la fuerza; puede elegirse otra carpeta principal si no llegó
+a guardarse el vínculo.
+
+Este primer paso no crea un repositorio, no genera código, no comprueba
+capacidad para compilaciones y no es un sandbox frente a otros procesos.
+Las copias de definición siguen siendo independientes.
