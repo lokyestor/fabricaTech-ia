@@ -1,3 +1,6 @@
+import {readFile,writeFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
+import {BlobReader,TextWriter,ZipReader,type FileEntry} from "@zip.js/zip.js/index-native.js";
 import {test,expect,type Page} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {docxZip} from '../fixtures/docx';
@@ -494,4 +497,61 @@ test('la política local conserva un vínculo al requisito y no lo aplica a una 
  await page.getByRole('button',{name:'Guardar cambios'}).click();
  await expect(page.getByText('Política por revisar de nuevo')).toBeVisible();
  await expect(page.getByRole('button',{name:'Descargar registro de política'})).toHaveCount(0);
+});
+
+test('la salida descargada abre como lista interactiva sin red ni archivos externos',async({page,browser,context},testInfo)=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Revisión de catálogo');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Mostrar productos.\nTexto <img src="https://example.invalid/foto">');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ const output=page.getByRole('heading',{name:'Salida web de referencia'}).locator('..');
+ await expect(output).toContainText('Confirma los requisitos');
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirmar 2 requisitos'}).click();
+ await expect(output).toContainText('Revisa la política');
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+ await output.getByRole('button',{name:'Preparar lista web'}).click();
+ const dialog=page.getByRole('dialog',{name:'Preparar lista web'});
+ await expect(dialog).toContainText('2 requisitos');
+ const other=await context.newPage();
+ await other.goto(page.url());
+ await other.getByRole('button',{name:'Editar vínculos de política'}).click();
+ const editor=other.getByRole('dialog');
+ await editor.getByLabel('No publicar ni desplegar').selectOption('1');
+ await editor.getByRole('button',{name:'Guardar revisión de política'}).click();
+ await expect(editor).toHaveCount(0);
+ await other.close();
+ await dialog.getByRole('button',{name:'Descargar ZIP de la lista web'}).click();
+ await expect(dialog.getByRole('alert')).toContainText('su política cambió');
+ await dialog.getByRole('button',{name:'Cargar proyecto guardado'}).click();
+ await output.getByRole('button',{name:'Preparar lista web'}).click();
+ const [download]=await Promise.all([page.waitForEvent('download'),dialog.getByRole('button',{name:'Descargar ZIP de la lista web'}).click()]);
+ const zipPath=testInfo.outputPath('referencia-web.zip');
+ await download.saveAs(zipPath);
+ const zipBytes=Uint8Array.from(await readFile(zipPath));
+ const zip=new ZipReader(new BlobReader(new Blob([zipBytes])));
+ const files=await zip.getEntries();
+ expect(files.map(file=>file.filename)).toEqual(['index.html','LEEME.txt','politica.json','manifest.json']);
+ const html=await (files[0] as FileEntry).getData(new TextWriter(),{checkSignature:true,useWebWorkers:false});
+ await zip.close();
+ const path=testInfo.outputPath('index.html');
+ await writeFile(path,html);
+ const offline=await browser.newContext({offline:true,viewport:{width:360,height:700}});
+ try{
+  const preview=await offline.newPage();
+  const remote:string[]=[];
+  preview.on('request',r=>{if(/^https?:/.test(r.url()))remote.push(r.url());});
+  await preview.goto(pathToFileURL(path).href);
+  await expect(preview.getByRole('heading',{name:'Revisión de catálogo'})).toBeVisible();
+  await expect(preview.getByRole('checkbox',{name:/Texto <img src=/})).toBeVisible();
+  await expect(preview.locator('img,script,iframe')).toHaveCount(0);
+  await preview.getByRole('checkbox',{name:/Mostrar productos/}).focus();
+  await preview.keyboard.press('Space');
+  await expect(preview.getByRole('checkbox',{name:/Mostrar productos/})).toBeChecked();
+  expect(await preview.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const axe=await new AxeBuilder({page:preview}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+  expect(axe.violations.map(v=>v.id)).toEqual([]);
+  expect(remote).toEqual([]);
+ }finally{await offline.close();}
 });

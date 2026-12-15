@@ -155,3 +155,21 @@ concurrentes se rechazan. Tampoco se hereda al recuperar una definición.
 Este es un primer corte del capítulo 19.7: clasifica desde la definición
 revisada. Aún no importa políticas corporativas independientes, no resuelve
 conflictos entre obligaciones y no certifica cumplimiento.
+
+## Salida web de referencia sin conexión
+
+En un proyecto **Web**, confirma la ficha de requisitos y revisa la
+política local de la misma revisión. Luego abre **Salida web de referencia →
+Preparar lista web**. Revisa qué texto llevará el ZIP antes de descargarlo.
+La receta fija entrega cuatro archivos: una lista web estática, instrucciones,
+el registro de política y un manifiesto con las referencias y huellas SHA-256.
+No ejecuta comandos, no necesita instalar dependencias ni envía datos.
+El nombre y el texto de los requisitos se incluyen como texto visible; los
+demás campos de la definición no se incluyen.
+
+Extrae el ZIP y abre `index.html` en un navegador incluso sin conexión.
+Las casillas sirven para una revisión manual; no persisten. Esta referencia
+no implementa las funciones descritas y no certifica un stack ni una entrega.
+El manifiesto permite detectar modificaciones de los archivos, no autenticar
+a quien generó el ZIP. Volver a guardar el proyecto o su política invalida
+una vista de descarga abierta desde una revisión anterior.

@@ -24,4 +24,13 @@ PRUEBA: RECORDAR LA CARPETA AL REABRIR
   segunda copia con el nuevo requisito. Si falla la copia en carpeta,
   la app debe conservar el cambio local e indicar el problema.
 
+PRUEBA OPCIONAL: LISTA WEB SIN CONEXION
+
+- En el proyecto de prueba, elige la plataforma Web y confirma uno o
+  mas requisitos ficticios. En Politica local, guarda la revision.
+- En Salida web de referencia, prepara y descarga el ZIP de la lista.
+- Extrae ese ZIP y abre index.html en un navegador. Comprueba que
+  puedes marcar las casillas aun sin conexion. No publica nada y no
+  es una aplicacion que implemente los requisitos.
+
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.
