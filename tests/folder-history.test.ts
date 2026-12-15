@@ -4,7 +4,7 @@ import {applyCommand,emptyBrief,makeState,readState,type Command} from '../apps/
 const id='local-12345678-1234-1234-1234-123456789012';
 const savedAt='2026-12-14T16:00:00.000Z';
 const brief={...emptyBrief,name:'Proyecto carpeta',idea:'Registro',audience:'Usuarios',requirements:'Consulta'};
-const command={type:'project.openFolder',id,revision:3,brief,history:[{revision:1,savedAt},{revision:3,savedAt}]} satisfies Command;
+const command={type:'project.openFolder',id,revision:3,brief,time:savedAt,history:[{revision:1,savedAt},{revision:3,savedAt}]} satisfies Command;
 
 test('recupera identidad e historial desde cero y conserva el borrador',()=>{
  const initial=makeState();

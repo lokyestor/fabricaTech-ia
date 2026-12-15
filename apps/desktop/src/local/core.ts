@@ -9,7 +9,17 @@ export function validSourceName(name:string):boolean{
 }
 export type HistoryEntry={revision:number;savedAt:string};
 export const maxFolderHistory=256;
-export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[]};
+export const projectEventLabels={
+ created:'Proyecto creado',
+ restored:'Respaldo recuperado como proyecto nuevo',
+ opened:'Proyecto abierto desde carpeta en este perfil',
+ updated:'Cambios guardados',
+ confirmed:'Requisitos confirmados',
+} as const;
+type ProjectEventKind=keyof typeof projectEventLabels;
+type ProjectEvent={kind:ProjectEventKind;revision:number;at:string};
+export const maxProjectEvents=100;
+export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[];events?:ProjectEvent[]};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
 export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
 export type FailureCode='INVALID'|'CONFLICT'|'UNAVAILABLE'|'CORRUPT';
@@ -26,6 +36,35 @@ const rev=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&
 export function exactTime(x:unknown):x is string {
  return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)
  &&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+}
+function parseProjectEvents(value:unknown,project:LocalProject):ProjectEvent[]{
+ if(!Array.isArray(value)||!value.length||value.length>maxProjectEvents)throw Error();
+ let previous:ProjectEvent|undefined;
+ const events=value.map((row):ProjectEvent=>{
+  if(!isObject(row)||typeof row.kind!=='string'||!Object.hasOwn(projectEventLabels,row.kind)
+   ||!rev(row.revision)||row.revision<1||row.revision>project.revision||!exactTime(row.at))throw Error();
+  const kind=row.kind as ProjectEventKind;
+  if(kind==='created'||kind==='restored'||kind==='opened'){
+   if(previous||(kind!=='opened'&&row.revision!==1))throw Error();
+  }else if(previous){
+   if(kind==='updated'?row.revision!==previous.revision+1:row.revision!==previous.revision||previous.kind==='confirmed')throw Error();
+  }
+  previous={kind,revision:row.revision,at:row.at};
+  return previous;
+ });
+ const last=events.at(-1)!;
+ const currentReview=project.specReview?.revision===project.revision;
+ if(last.revision!==project.revision||(last.kind==='confirmed')!==currentReview
+  ||(currentReview&&last.at!==project.specReview?.confirmedAt))throw Error();
+ return events;
+}
+function recordProjectEvent(project:LocalProject,kind:ProjectEventKind,at:string):LocalProject{
+ if(!exactTime(at))throw new LocalFailure('INVALID','La fecha de la actividad local no es válida.');
+ return {...project,events:[...(project.events??[]),{kind,revision:project.revision,at}].slice(-maxProjectEvents)};
+}
+export function localProjectStatus(project:LocalProject){
+ return project.specReview?.revision===project.revision?'Requisitos confirmados':
+  project.specReview?'Requisitos por reconfirmar':'Pendiente de revisar requisitos';
 }
 export function parseFolderHistory(value:unknown,maxRevision:number):HistoryEntry[]{
  const invalid=()=>new LocalFailure('INVALID','El historial de la carpeta no es válido.');
@@ -76,6 +115,7 @@ export function readState(x:unknown):LocalState {
     project.specReview={schema:1,revision:review.revision,confirmedAt:review.confirmedAt,lines:[...review.lines]};
    }
    if(p.folderHistory!==undefined)project.folderHistory=parseFolderHistory(p.folderHistory,p.revision);
+   if(p.events!==undefined)project.events=parseProjectEvents(p.events,project);
    ids.add(p.id);return project;
   });
   return {schema:1,draft,projects};
@@ -87,7 +127,7 @@ export type Command=
  |{type:'project.import';brief:Brief;id:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
  |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string}
- |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[]};
+ |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[];time:string};
 export type Outcome={state:LocalState;project?:LocalProject};
 function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
 export function applyCommand(s:LocalState,command:Command):Outcome {
@@ -102,7 +142,7 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   if(command.type==='project.create')match(s.draft.revision,command.expected);
   if(!/^local-[a-f0-9-]{36}$/.test(command.id)||!Number.isFinite(Date.parse(command.time))||s.projects.some(p=>p.id===command.id))throw new LocalFailure('INVALID','No se pudo generar un identificador único.');
   const brief=parseBrief(command.brief,true);
-  const project:LocalProject={schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief};
+  const project=recordProjectEvent({schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief},command.type==='project.import'?'restored':'created',command.time);
   return {state:{schema:1,projects:[project,...s.projects],draft:command.type==='project.import'?s.draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
  }
  case 'project.openFolder':{
@@ -120,11 +160,12 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
    for(const row of folderHistory){const old=merged.get(row.revision);if(!old||row.savedAt>old.savedAt)merged.set(row.revision,row);}
    const history=[...merged.values()].sort((a,b)=>a.revision-b.revision);
    if(history.length>maxFolderHistory)throw new LocalFailure('INVALID','El historial combinado supera el máximo permitido.');
+   if(JSON.stringify(existing.folderHistory)===JSON.stringify(history))return {state:s,project:existing};
    const project:LocalProject={...existing,folderHistory:history};
    return {state:{...s,projects:s.projects.map(p=>p.id===id?project:p)},project};
   }
   const createdAt=folderHistory.reduce((earliest,row)=>row.savedAt<earliest?row.savedAt:earliest,latest.savedAt);
-  const project:LocalProject={schema:1,id,revision,brief,createdAt,updatedAt:latest.savedAt,folderHistory};
+  const project=recordProjectEvent({schema:1,id,revision,brief,createdAt,updatedAt:latest.savedAt,folderHistory},'opened',command.time);
   return {state:{...s,projects:[project,...s.projects]},project};
  }
  case 'spec.confirm':{
@@ -137,7 +178,7 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
    if(JSON.stringify(current.specReview.lines)===JSON.stringify(command.lines))return {state:s,project:current};
    throw new LocalFailure('CONFLICT','Esta revisión ya tiene una ficha confirmada. Ábrela de nuevo para verla.');
   }
-  const project:LocalProject={...current,specReview:{schema:1,revision:current.revision,confirmedAt:command.time,lines:[...command.lines]}};
+  const project=recordProjectEvent({...current,specReview:{schema:1,revision:current.revision,confirmedAt:command.time,lines:[...command.lines]}},'confirmed',command.time);
   return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  case 'project.update':{
@@ -148,7 +189,8 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   if(JSON.stringify(current.brief)===JSON.stringify(brief))return {state:s,project:current};
   if(!Number.isFinite(Date.parse(command.time)))throw new LocalFailure('INVALID','La fecha de actualización no es válida.');
   const updatedAt=Date.parse(command.time)<Date.parse(current.updatedAt)?current.updatedAt:command.time;
-  const project:LocalProject={...current,brief,updatedAt,revision:current.revision+1};
+  if(!Number.isSafeInteger(current.revision+1))throw new LocalFailure('INVALID','El proyecto alcanzó el límite de revisiones.');
+  const project=recordProjectEvent({...current,brief,updatedAt,revision:current.revision+1},'updated',command.time);
   return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  }

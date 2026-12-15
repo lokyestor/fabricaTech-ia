@@ -49,7 +49,7 @@ export function OpenProjectFolder({close,opened}:{close:()=>void;opened:(state:L
   setError('');setBusy(true);
   const {snapshot,history}=preview;
   try{
-   const result=await indexedProjects.dispatch({type:'project.openFolder',id:snapshot.sourceId,revision:snapshot.sourceRevision,brief:snapshot.brief,history});
+   const result=await indexedProjects.dispatch({type:'project.openFolder',id:snapshot.sourceId,revision:snapshot.sourceRevision,brief:snapshot.brief,history,time:new Date().toISOString()});
    if(result.project)opened(result.state,result.project.id);
   }catch(e){report(e);}finally{setBusy(false);}
  }

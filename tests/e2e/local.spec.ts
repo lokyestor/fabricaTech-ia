@@ -404,3 +404,30 @@ test('editar guarda en carpeta solo al activarla; errores mantienen la edición 
  await expect(page.getByText('Revisar stock y precios después.',{exact:true})).toBeVisible();
  await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('el estado y la actividad local sobreviven al cierre de la pestaña',async({page,context})=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ const status=page.getByRole('heading',{name:'Estado y revisión'}).locator('..');
+ await expect(status).toContainText('Pendiente de revisar requisitos');
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirmar 1 requisito'}).click();
+ await expect(status).toContainText('Requisitos confirmados');
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Mostrar productos y precios.');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(status).toContainText('Requisitos por reconfirmar');
+ const url=page.url();
+ await page.close();
+ const reopened=await context.newPage();
+ await reopened.goto(url);
+ await reopened.getByText('Ver actividad en este perfil (3)',{exact:true}).click();
+ const activity=reopened.getByRole('heading',{name:'Actividad del proyecto'}).locator('..');
+ await expect(activity.getByRole('listitem')).toHaveText([
+  /^Cambios guardados · revisión 2/,
+  /^Requisitos confirmados · revisión 1/,
+  /^Proyecto creado · revisión 1/,
+ ]);
+ await expect(activity).not.toContainText('Mostrar productos');
+});

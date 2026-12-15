@@ -12,14 +12,16 @@ BUILD.txt identifica el commit que genero este archivo.
    https://developer.microsoft.com/microsoft-edge/webview2/
    Si tu equipo impide abrir software no firmado, no cambies sus protecciones.
 
-PRUEBA DE RESPALDO
+PRUEBA: RECORDAR LA CARPETA AL REABRIR
 
-- En Espacio local, crea un proyecto de prueba con datos ficticios.
-- Usa Guardar copia en carpeta. Elige una carpeta vacia en un disco NTFS.
-- Comprueba que se creo una copia en la subcarpeta .assembler.
-- En Recuperar una copia, abre ese respaldo con el selector del escritorio.
-- Recuperalo como proyecto nuevo y comprueba que conserva la definicion
-  sin modificar el original. Cierra y vuelve a abrir la app para comprobar
-  que ambos proyectos aparecen en el espacio local.
+- En Espacio local, crea un proyecto con datos ficticios.
+- En su detalle, activa Activar guardado en carpeta y elige una carpeta
+  vacia en un disco NTFS. Comprueba que hay un revision-*.json en .assembler.
+- Cierra por completo FabricaTech y vuelve a abrirlo en el mismo perfil.
+- Abre el mismo proyecto, edita un requisito y pulsa Guardar cambios.
+  No deberia pedirte elegir nuevamente la carpeta.
+- Comprueba que .assembler contiene la primera revision intacta y una
+  segunda copia con el nuevo requisito. Si falla la copia en carpeta,
+  la app debe conservar el cambio local e indicar el problema.
 
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.

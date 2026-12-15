@@ -102,3 +102,22 @@ Cambiar una definición invalida la ficha; guardarla sin cambios no. La
 confirmación de una revisión no puede pisarse desde otra pestaña. Restaurar
 un respaldo crea otro proyecto y requiere su propia confirmación. La ficha
 no valida la calidad de los requisitos ni inicia la ejecución.
+
+
+## Estado y actividad del proyecto
+
+La lista y el detalle muestran si la revisión guardada tiene requisitos
+pendientes, confirmados o por reconfirmar. El detalle registra hasta 100
+eventos recientes de este perfil: creación, recuperación como proyecto
+nuevo, primera apertura desde carpeta, cambios guardados y confirmación.
+
+El evento y el cambio se guardan en la misma transacción local. Guardar sin
+cambios, repetir una confirmación idéntica, rechazar un conflicto o reabrir
+la misma carpeta con el mismo historial no añade eventos. Solo se conservan
+el tipo, la revisión y la fecha de cada evento, no el contenido del cambio.
+El orden corresponde al guardado, aunque el reloj del equipo retroceda.
+
+Los proyectos anteriores no reciben eventos inventados. Las copias de
+definición no transportan esta actividad, y el historial de la carpeta
+sigue separado. No es un registro de seguridad, un historial Git ni un
+registro de ejecuciones.

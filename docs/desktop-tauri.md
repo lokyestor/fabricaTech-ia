@@ -10,8 +10,8 @@ compatible con el navegador, escribe un checkpoint nuevo en `.assembler`
 y vuelve a leerlo para confirmar la integridad. Si el disco no permite
 publicar el archivo sin reemplazar otro, se informa el error. El adaptador
 nativo exige un sistema de archivos con enlaces duros (por ejemplo, NTFS).
-No hay rutas o permisos de directorio persistentes: se elige un destino para
-cada respaldo. El proyecto abierto continúa en el almacenamiento local de la app.
+El respaldo manual no activa un vínculo: se elige un destino para cada
+copia. El guardado en una carpeta recordada se habilita por separado.
 
 **Recuperar una copia → Abrir respaldo en el escritorio** pide un JSON mediante
 el selector nativo. La copia se valida en Rust y vuelve a validarse en la
@@ -20,9 +20,9 @@ no se guarda ni importa nada.
 
 La interfaz tiene comandos nativos de respaldo y de identificación de
 carpetas. El selector nativo devuelve la carpeta al núcleo, no al frontend.
-La ventana no acepta una URL de navegación remota como destino de trabajo. No se ha
-implementado todavía un gestor de carpetas persistente, ni una migración
-automática de IndexedDB del navegador al almacenamiento del escritorio.
+La ventana no acepta una URL de navegación remota como destino de trabajo.
+No hay migración automática de IndexedDB del navegador al almacenamiento
+del escritorio.
 
 ## Identificar la carpeta de un proyecto
 
@@ -56,14 +56,14 @@ de la rama de trabajo y descarga **FabricaTech-Windows-x64** en **Artifacts**.
 GitHub exige iniciar sesión y tener acceso de lectura al repositorio. El
 archivo queda disponible por hasta 14 días y no es una publicación ni un
 instalador. El ZIP incluye el ejecutable x64 sin firmar, el SHA-256 del
-ejecutable, el commit de origen y una guía para una prueba manual de respaldo
-y recuperación. No se debe ejecutar si el hash no coincide.
+ejecutable, el commit de origen y una guía para probar el guardado en carpeta
+después de reiniciar. No se debe ejecutar si el hash no coincide.
 
 ## Reabrir una carpeta en un perfil limpio
 
 1. En el proyecto original, identifica la carpeta y guarda cada revisión que
    quieras conservar con **Guardar copia en carpeta** seleccionando la misma
-   carpeta. Los cambios en la app no escriben copias automáticamente.
+   carpeta. También puedes usar el guardado optativo descrito más abajo.
 2. En el perfil nuevo, abre **Mis proyectos locales → Abrir proyecto desde
    carpeta**. Selecciona la carpeta que contiene `.assembler`.
 3. Revisa la última revisión comprobada y la lista de copias, y confirma
@@ -78,7 +78,8 @@ elegir una arbitrariamente. Una identidad ya registrada con datos distintos
 no se sobrescribe. Si necesitas revisar una copia individual por separado,
 usa **Recuperar una copia** para abrirla como un proyecto nuevo. Las fichas de
 requisitos no viajan con las copias de definición y se vuelven a confirmar
-en un perfil nuevo. No hay sincronización ni vínculo permanente de ruta.
+en un perfil nuevo. No hay sincronización y el vínculo optativo no se
+transfiere a otro perfil.
 
 Por apertura se examinan como máximo 1.024 entradas de la carpeta interna,
 de las que hasta 256 pueden ser archivos de historial. El selector del
