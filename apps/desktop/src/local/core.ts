@@ -1,5 +1,5 @@
 import {isSpecSelection,maxSpecRows,type SpecReview} from './spec.ts';
-import {localPolicyBaseline,parseMappings,type LocalPolicyReview,type PolicyMapping} from './policy.ts';
+import {localPolicyBaseline,parseMappings,type LocalPolicyReview,type PolicyMapping,type PolicySource} from './policy.ts';
 export const platforms=['Web','Móvil','Escritorio'] as const;
 export type Platform=typeof platforms[number];
 export type RequirementsOrigin={name:string;sha256:string};
@@ -105,6 +105,14 @@ function parseLocalCheckpoints(value:unknown,currentRevision:number):LocalCheckp
   return {schema:1,revision:row.revision,savedAt:row.savedAt,brief:parseBrief(row.brief,true)};
  });
 }
+function parsePolicySource(value:unknown):PolicySource{
+ if(!isObject(value)||typeof value.name!=='string'||!validSourceName(value.name)
+  ||typeof value.sha256!=='string'||!/^[a-f0-9]{64}$/.test(value.sha256)
+  ||typeof value.text!=='string'||!value.text||value.text!==value.text.trim()
+  ||value.text.length>maxLength.requirements||/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(value.text))
+  throw new LocalFailure('INVALID','La referencia de política no es válida.');
+ return {name:value.name,sha256:value.sha256,text:value.text};
+}
 export function readState(x:unknown):LocalState {
  if(x===undefined)return makeState();
  try{
@@ -136,7 +144,7 @@ export function readState(x:unknown):LocalState {
      ||!project.specReview||policy.revision>project.specReview.revision)throw Error();
     const mappings=parseMappings(policy.mappings,policy.revision===project.specReview.revision?project.specReview.lines:undefined);
     if(!mappings)throw Error();
-    project.policyReview={schema:1,baselineVersion:localPolicyBaseline.version,revision:policy.revision,serial:policy.serial,reviewedAt:policy.reviewedAt,mappings};
+    project.policyReview={schema:1,baselineVersion:localPolicyBaseline.version,revision:policy.revision,serial:policy.serial,reviewedAt:policy.reviewedAt,mappings,...(policy.source===undefined?{}:{source:parsePolicySource(policy.source)})};
    }
    ids.add(p.id);return project;
   });
@@ -150,7 +158,7 @@ export type Command=
  |{type:'project.recoverRevision';id:string;expected:number;revision:number;newId:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
  |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string}
- |{type:'policy.save';id:string;expected:number;expectedSerial:number;mappings:PolicyMapping[];time:string}
+ |{type:'policy.save';id:string;expected:number;expectedSerial:number;mappings:PolicyMapping[];source?:PolicySource|null;time:string}
  |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[];time:string};
 export type Outcome={state:LocalState;project?:LocalProject};
 function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
@@ -229,8 +237,10 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   const mappings=parseMappings(command.mappings,current.specReview.lines);
   const serial=(current.policyReview?.serial??0)+1;
   if(!mappings||!exactTime(command.time)||!Number.isSafeInteger(serial))throw new LocalFailure('INVALID','Los controles o sus referencias no son válidos.');
-  if(current.policyReview?.revision===current.revision&&JSON.stringify(current.policyReview.mappings)===JSON.stringify(mappings))return {state:s,project:current};
-  const project:LocalProject={...current,policyReview:{schema:1,baselineVersion:localPolicyBaseline.version,revision:current.revision,serial,reviewedAt:command.time,mappings}};
+  const source=command.source===undefined?current.policyReview?.source:command.source===null?undefined:parsePolicySource(command.source);
+  if(current.policyReview?.revision===current.revision&&JSON.stringify(current.policyReview.mappings)===JSON.stringify(mappings)
+   &&JSON.stringify(current.policyReview.source)===JSON.stringify(source))return {state:s,project:current};
+  const project:LocalProject={...current,policyReview:{schema:1,baselineVersion:localPolicyBaseline.version,revision:current.revision,serial,reviewedAt:command.time,mappings,...(source?{source}:{})}};
   return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  case 'project.update':{

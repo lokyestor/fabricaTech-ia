@@ -12,7 +12,8 @@ export const localPolicyBaseline={
 export type LocalControl=keyof typeof localPolicyBaseline.controls;
 export const localControls=Object.keys(localPolicyBaseline.controls) as LocalControl[];
 export type PolicyMapping={line:number;control:LocalControl};
-export type LocalPolicyReview={schema:1;baselineVersion:1;revision:number;serial:number;reviewedAt:string;mappings:PolicyMapping[]};
+export type PolicySource={name:string;sha256:string;text:string};
+export type LocalPolicyReview={schema:1;baselineVersion:1;revision:number;serial:number;reviewedAt:string;mappings:PolicyMapping[];source?:PolicySource};
 
 export function parseMappings(value:unknown,confirmedLines?:readonly number[]):PolicyMapping[]|null{
  if(!Array.isArray(value)||value.length>localControls.length)return null;

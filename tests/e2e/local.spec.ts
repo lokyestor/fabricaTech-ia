@@ -603,3 +603,26 @@ test('la ficha exportada distingue líneas extraídas y texto modificado; rechaz
  expect(edited.originIntegrity).toBe('definition-edited');
  expect(edited.requirements[0].source).toEqual({kind:'saved-definition',line:3});
 });
+
+test('una política corporativa se previsualiza, persiste aparte y se puede quitar',async({page})=>{
+ await page.goto('/#/local/crear');await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirmar 1 requisito'}).click();
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ let dialog=page.getByRole('dialog',{name:'Revisar política local'});
+ await dialog.getByLabel('Archivo de política corporativa').setInputFiles({name:'politica-ficticia.txt',mimeType:'text/plain',buffer:Buffer.from('Política de prueba para un catálogo.')});
+ await dialog.getByText('Ver referencia: politica-ficticia.txt').click();
+ await expect(dialog.getByRole('region',{name:'Texto de política corporativa'})).toHaveText('Política de prueba para un catálogo.');
+ await dialog.getByRole('button',{name:'Guardar revisión de política'}).click();
+ await expect(dialog).toHaveCount(0);
+ await page.reload();
+ await expect(page.getByText('Referencia privada: politica-ficticia.txt')).toBeVisible();
+ await expect(page.getByText('Confirmada para la revisión 1')).toBeVisible();
+ const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar registro de política'}).click()]);
+ expect(await readFile(await download.path(),'utf8')).not.toContain('politica-ficticia');
+ await page.getByRole('button',{name:'Editar vínculos de política'}).click();
+ await dialog.getByRole('button',{name:'Quitar referencia corporativa'}).click();
+ await dialog.getByRole('button',{name:'Guardar revisión de política'}).click();
+ await expect(page.getByText('Referencia privada: politica-ficticia.txt')).toHaveCount(0);
+});

@@ -187,3 +187,13 @@ contenido coincidan con las huellas declaradas y que el registro de política
 corresponda a la revisión. La app no abre el HTML, no escribe en disco y no
 importa ningún proyecto. Un ZIP puede ser coherente y aun así no tener un
 origen de confianza; esto no es una comprobación de autoría ni una firma.
+
+### Importar una referencia corporativa
+
+En la revisión de **Política local**, un archivo TXT, Markdown, DOCX o PDF
+con texto puede guardarse como referencia corporativa separada. Se reutilizan
+los límites de lectura local de requisitos, pero el archivo no cambia la
+definición ni la ficha. El texto se previsualiza antes de guardar, se puede
+quitar y no sale en la ficha, copias portables, registro de política ni ZIP.
+Al revisar otra versión del proyecto se puede conservar o reemplazar.
+Es una referencia manual, no un control automático de la política.

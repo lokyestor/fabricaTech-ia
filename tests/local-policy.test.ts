@@ -49,3 +49,17 @@ test('rechaza controles o campos inyectados, referencias no confirmadas y regist
  const project=result.project!;
  assert.throws(()=>readState({...result.state,projects:[{...project,policyReview:{...project.policyReview,baselineVersion:99}}]}),/no coinciden/);
 });
+
+test('la referencia corporativa se guarda aparte y no aparece en el registro',()=>{
+ const state=confirm().state;
+ const source={name:'modelo.md',sha256:'a'.repeat(64),text:'Referencia corporativa de prueba'};
+ const saved=applyCommand(state,{...save,mappings:[],source});
+ const p=readState(saved.state).projects[0];
+ assert.deepEqual(p.policyReview?.source,source);
+ assert.deepEqual(p.brief,state.projects[0].brief);
+ assert.deepEqual(p.specReview,state.projects[0].specReview);
+ assert.ok(!JSON.stringify(localPolicyEvidence(p)).includes(source.text));
+ const removed=applyCommand(saved.state,{...save,expectedSerial:1,mappings:[],source:null});
+ assert.equal(removed.project?.policyReview?.source,undefined);
+ assert.throws(()=>applyCommand(saved.state,{...save,expectedSerial:1,mappings:[],source:{...source,text:'a\u0000b'}}),/referencia de política no es válida/);
+});
