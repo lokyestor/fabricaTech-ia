@@ -468,3 +468,30 @@ test('recupera una revisión local antigua como proyecto nuevo tras volver a com
  await page.goto(sourceUrl);
  await expect(page.getByText('Mostrar inventario por sucursal.',{exact:true})).toBeVisible();
 });
+
+test('la política local conserva un vínculo al requisito y no lo aplica a una revisión nueva',async({page})=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page);
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('No publicar el catálogo.');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByText('Primero confirma los requisitos de la revisión actual.')).toBeVisible();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirmar 1 requisito'}).click();
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ const dialog=page.getByRole('dialog',{name:'Revisar política local'});
+ await dialog.getByText('Leer requisitos confirmados',{exact:true}).click();
+ await expect(dialog.getByText('REQ-R1-L1: No publicar el catálogo.')).toBeVisible();
+ await dialog.getByLabel('No publicar ni desplegar').selectOption('1');
+ await dialog.getByRole('button',{name:'Guardar revisión de política'}).click();
+ await expect(page.getByText('Política revisada para la revisión 1')).toBeVisible();
+ await page.reload();
+ await page.getByText('Ver controles locales',{exact:true}).click();
+ await expect(page.getByText('No publicar ni desplegar · REQ-R1-L1',{exact:true})).toBeVisible();
+ const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar registro de política'}).click()]);
+ expect(download.suggestedFilename()).toMatch(/^politica-local-local-.*-r1\.json$/);
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Mostrar un catálogo interno.');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(page.getByText('Política por revisar de nuevo')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Descargar registro de política'})).toHaveCount(0);
+});

@@ -136,3 +136,22 @@ las copias físicas. La recuperación no hereda historial, carpeta vinculada
 ni aprobación de requisitos. Si otra pestaña guardó cambios, actualiza y
 vuelve a comparar. No es un repositorio Git ni reemplaza un respaldo fuera
 de la app; eliminar los datos del perfil elimina también estas revisiones.
+
+## Base de política local
+
+El panel **Política local** muestra cuatro restricciones fijas de la versión
+local: no enviar el contexto a proveedores, no desplegar, no instalar
+herramientas y no ejecutar código ni comandos de proyecto. La ficha permite
+clasificar manualmente un requisito confirmado como referencia para cada
+control. Un control sin vínculo sigue restringido; ninguna selección concede
+permisos. No se interpreta ni ejecuta el texto de la definición.
+
+La revisión guarda la versión de la base, la fecha, los vínculos y el número
+de revisión del proyecto. El registro JSON incluye los identificadores y
+líneas de la ficha, no su texto. Guardar un cambio en el proyecto obliga a
+revisar de nuevo y deja de ofrecer el registro anterior como vigente. Cambios
+concurrentes se rechazan. Tampoco se hereda al recuperar una definición.
+
+Este es un primer corte del capítulo 19.7: clasifica desde la definición
+revisada. Aún no importa políticas corporativas independientes, no resuelve
+conflictos entre obligaciones y no certifica cumplimiento.

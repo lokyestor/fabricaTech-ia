@@ -1,4 +1,5 @@
 import {isSpecSelection,maxSpecRows,type SpecReview} from './spec.ts';
+import {localPolicyBaseline,parseMappings,type LocalPolicyReview,type PolicyMapping} from './policy.ts';
 export const platforms=['Web','Móvil','Escritorio'] as const;
 export type Platform=typeof platforms[number];
 export type RequirementsOrigin={name:string;sha256:string};
@@ -21,7 +22,7 @@ type ProjectEvent={kind:ProjectEventKind;revision:number;at:string};
 export const maxProjectEvents=100;
 export const maxLocalCheckpoints=10;
 export type LocalCheckpoint={schema:1;revision:number;savedAt:string;brief:Brief};
-export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[];events?:ProjectEvent[];checkpoints?:LocalCheckpoint[]};
+export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[];events?:ProjectEvent[];checkpoints?:LocalCheckpoint[];policyReview?:LocalPolicyReview};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
 export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
 export type FailureCode='INVALID'|'CONFLICT'|'UNAVAILABLE'|'CORRUPT';
@@ -128,6 +129,15 @@ export function readState(x:unknown):LocalState {
    if(p.folderHistory!==undefined)project.folderHistory=parseFolderHistory(p.folderHistory,p.revision);
    if(p.events!==undefined)project.events=parseProjectEvents(p.events,project);
    if(p.checkpoints!==undefined)project.checkpoints=parseLocalCheckpoints(p.checkpoints,p.revision);
+   if(p.policyReview!==undefined){
+    const policy=p.policyReview;
+    if(!isObject(policy)||policy.schema!==1||policy.baselineVersion!==localPolicyBaseline.version
+     ||!rev(policy.revision)||policy.revision<1||policy.revision>p.revision||!rev(policy.serial)||policy.serial<1||!exactTime(policy.reviewedAt)
+     ||!project.specReview||policy.revision>project.specReview.revision)throw Error();
+    const mappings=parseMappings(policy.mappings,policy.revision===project.specReview.revision?project.specReview.lines:undefined);
+    if(!mappings)throw Error();
+    project.policyReview={schema:1,baselineVersion:localPolicyBaseline.version,revision:policy.revision,serial:policy.serial,reviewedAt:policy.reviewedAt,mappings};
+   }
    ids.add(p.id);return project;
   });
   return {schema:1,draft,projects};
@@ -140,6 +150,7 @@ export type Command=
  |{type:'project.recoverRevision';id:string;expected:number;revision:number;newId:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
  |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string}
+ |{type:'policy.save';id:string;expected:number;expectedSerial:number;mappings:PolicyMapping[];time:string}
  |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[];time:string};
 export type Outcome={state:LocalState;project?:LocalProject};
 function match(actual:number,expected:number){if(actual!==expected)throw new LocalFailure('CONFLICT','Otra pestaña guardó una versión más reciente. Tu edición sigue aquí; revisa lo guardado antes de intentar de nuevo.');}
@@ -207,6 +218,19 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
    throw new LocalFailure('CONFLICT','Esta revisión ya tiene una ficha confirmada. Ábrela de nuevo para verla.');
   }
   const project=recordProjectEvent({...current,specReview:{schema:1,revision:current.revision,confirmedAt:command.time,lines:[...command.lines]}},'confirmed',command.time);
+  return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
+ }
+ case 'policy.save':{
+  const current=s.projects.find(p=>p.id===command.id);
+  if(!current)throw new LocalFailure('INVALID','El proyecto no existe en este perfil.');
+  match(current.revision,command.expected);
+  if(current.specReview?.revision!==current.revision)throw new LocalFailure('INVALID','Confirma los requisitos de esta revisión antes de vincular una política.');
+  match(current.policyReview?.serial??0,command.expectedSerial);
+  const mappings=parseMappings(command.mappings,current.specReview.lines);
+  const serial=(current.policyReview?.serial??0)+1;
+  if(!mappings||!exactTime(command.time)||!Number.isSafeInteger(serial))throw new LocalFailure('INVALID','Los controles o sus referencias no son válidos.');
+  if(current.policyReview?.revision===current.revision&&JSON.stringify(current.policyReview.mappings)===JSON.stringify(mappings))return {state:s,project:current};
+  const project:LocalProject={...current,policyReview:{schema:1,baselineVersion:localPolicyBaseline.version,revision:current.revision,serial,reviewedAt:command.time,mappings}};
   return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  case 'project.update':{

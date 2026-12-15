@@ -7,6 +7,7 @@ import {desktopHost,saveLinkedRevision} from './native';
 import {RequirementsImport} from './requirements-import-view';
 import {requirementsHash} from './requirements-import';
 import {LocalSpec} from './spec-view';
+import {LocalPolicyCard} from './policy-view';
 import {LocalCheckpoints} from './checkpoints-view';
 import {FolderHistoryList,LinkedFolder,OpenProjectFolder,ProjectFolder,type FolderSaveNote} from './folder-view';
 import './view.css';
@@ -59,7 +60,7 @@ function LocalProjectView({project,update}:{project:LocalProject;update:(s:Local
  const showDate=(x:string)=>new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short'}).format(new Date(x));
  if(editing)return <LocalEditor title="Editar proyecto local" initial={project.brief} revision={project.revision} project={project} update={update} done={note=>{if(note!==undefined)setFolderNote(note);setEditing(false);}}/>;
  return <><h1>{project.brief.name}</h1><div className="local-detail"><Card title="Definición guardada"><dl><dt>Qué quieres crear</dt><dd>{project.brief.idea}</dd><dt>Quién lo usará</dt><dd>{project.brief.audience}</dd><dt>Qué debe hacer</dt><dd>{project.brief.requirements}<RequirementsOriginNote brief={project.brief}/></dd><dt>Plataforma</dt><dd>{project.brief.platform}</dd></dl><button className="button primary" onClick={()=>setEditing(true)}>Editar proyecto</button></Card>
- <Card title="Estado y revisión"><Badge tone={project.specReview?.revision===project.revision?'good':undefined}>{localProjectStatus(project)}</Badge><dl><dt>Revisión actual</dt><dd>{project.revision}</dd><dt>Último guardado</dt><dd>{showDate(project.updatedAt)}</dd></dl><p>No hay ejecución ni repositorio de proyecto inicializados.</p><BackupActions project={project}/><ProjectFolder project={project}/><LinkedFolder project={project} note={folderNote} onNote={setFolderNote}/>{project.folderHistory&&<details className="local-copy-change"><summary>Último historial leído de carpeta</summary><FolderHistoryList history={project.folderHistory}/></details>}</Card></div><LocalSpec project={project} update={update}/>
+ <Card title="Estado y revisión"><Badge tone={project.specReview?.revision===project.revision?'good':undefined}>{localProjectStatus(project)}</Badge><dl><dt>Revisión actual</dt><dd>{project.revision}</dd><dt>Último guardado</dt><dd>{showDate(project.updatedAt)}</dd></dl><p>No hay ejecución ni repositorio de proyecto inicializados.</p><BackupActions project={project}/><ProjectFolder project={project}/><LinkedFolder project={project} note={folderNote} onNote={setFolderNote}/>{project.folderHistory&&<details className="local-copy-change"><summary>Último historial leído de carpeta</summary><FolderHistoryList history={project.folderHistory}/></details>}</Card></div><LocalSpec project={project} update={update}/><LocalPolicyCard project={project} update={update}/>
  <LocalCheckpoints project={project} showDate={showDate} restored={(state,id)=>{update(state);location.hash=projectUrl(id);}} refresh={update}/>
  <Card title="Actividad del proyecto">{project.events?<details className="local-copy-change">
  <summary>Ver actividad en este perfil ({project.events.length})</summary>
