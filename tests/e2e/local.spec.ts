@@ -431,3 +431,40 @@ test('el estado y la actividad local sobreviven al cierre de la pestaña',async(
  ]);
  await expect(activity).not.toContainText('Mostrar productos');
 });
+
+test('recupera una revisión local antigua como proyecto nuevo tras volver a comparar un conflicto',async({page,context})=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba',level:1})).toBeVisible();
+ const sourceUrl=page.url();
+ async function change(p:Page,text:string){
+  await p.getByRole('button',{name:'Editar proyecto'}).click();
+  await p.getByRole('textbox',{name:'Qué debe hacer'}).fill(text);
+  await p.getByRole('button',{name:'Guardar cambios'}).click();
+  await expect(p.getByRole('button',{name:'Editar proyecto'})).toBeVisible();
+ }
+ await change(page,'Mostrar productos y precios.');
+ await page.reload();
+ await page.getByText('Ver revisiones recuperables (1)',{exact:true}).click();
+ await page.getByRole('button',{name:'Comparar revisión 1',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Comparar revisión anterior'});
+ await dialog.getByText('Qué debe hacer',{exact:true}).click();
+ await expect(dialog.getByText('Mostrar productos.',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('Mostrar productos y precios.',{exact:true})).toBeVisible();
+ const other=await context.newPage();await other.goto(sourceUrl);
+ await change(other,'Mostrar inventario por sucursal.');
+ await dialog.getByRole('button',{name:'Crear proyecto desde esta revisión'}).click();
+ await expect(dialog.getByRole('alert')).toContainText('otra pestaña');
+ await dialog.getByRole('button',{name:'Actualizar lista'}).click();
+ await expect(dialog).toHaveCount(0);
+ await expect(page.getByText('Ver revisiones recuperables (2)',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Comparar revisión 1',exact:true}).click();
+ await expect(dialog).toContainText('revisión actual 3');
+ await dialog.getByRole('button',{name:'Crear proyecto desde esta revisión'}).click();
+ await expect(page.getByRole('heading',{name:'Catálogo de prueba (recuperado r1)',level:1,exact:true})).toBeVisible();
+ await expect(page.getByText('Mostrar productos.',{exact:true})).toBeVisible();
+ await expect(page.getByText(/Ver revisiones recuperables/)).toHaveCount(0);
+ await page.goto(sourceUrl);
+ await expect(page.getByText('Mostrar inventario por sucursal.',{exact:true})).toBeVisible();
+});

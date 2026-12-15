@@ -19,7 +19,9 @@ export const projectEventLabels={
 type ProjectEventKind=keyof typeof projectEventLabels;
 type ProjectEvent={kind:ProjectEventKind;revision:number;at:string};
 export const maxProjectEvents=100;
-export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[];events?:ProjectEvent[]};
+export const maxLocalCheckpoints=10;
+export type LocalCheckpoint={schema:1;revision:number;savedAt:string;brief:Brief};
+export type LocalProject={schema:1;id:string;createdAt:string;updatedAt:string;revision:number;brief:Brief;specReview?:SpecReview;folderHistory?:HistoryEntry[];events?:ProjectEvent[];checkpoints?:LocalCheckpoint[]};
 export type LocalDraft={schema:1;revision:number;brief:Brief};
 export type LocalState={schema:1;draft:LocalDraft;projects:LocalProject[]};
 export type FailureCode='INVALID'|'CONFLICT'|'UNAVAILABLE'|'CORRUPT';
@@ -93,6 +95,15 @@ export function parseBrief(value:unknown,complete=false):Brief {
  if(complete&&fields.some(key=>!brief[key]))throw new LocalFailure('INVALID','Completa nombre, idea, público y funciones antes de guardar el proyecto.');
  return brief;
 }
+function parseLocalCheckpoints(value:unknown,currentRevision:number):LocalCheckpoint[]{
+ if(!Array.isArray(value)||!value.length||value.length>maxLocalCheckpoints)throw Error();
+ let previous=0;
+ return value.map(row=>{
+  if(!isObject(row)||row.schema!==1||!rev(row.revision)||row.revision<=previous||row.revision>=currentRevision||!exactTime(row.savedAt))throw Error();
+  previous=row.revision;
+  return {schema:1,revision:row.revision,savedAt:row.savedAt,brief:parseBrief(row.brief,true)};
+ });
+}
 export function readState(x:unknown):LocalState {
  if(x===undefined)return makeState();
  try{
@@ -116,6 +127,7 @@ export function readState(x:unknown):LocalState {
    }
    if(p.folderHistory!==undefined)project.folderHistory=parseFolderHistory(p.folderHistory,p.revision);
    if(p.events!==undefined)project.events=parseProjectEvents(p.events,project);
+   if(p.checkpoints!==undefined)project.checkpoints=parseLocalCheckpoints(p.checkpoints,p.revision);
    ids.add(p.id);return project;
   });
   return {schema:1,draft,projects};
@@ -125,6 +137,7 @@ export type Command=
  |{type:'draft.save';brief:Brief;expected:number}
  |{type:'project.create';brief:Brief;expected:number;id:string;time:string}
  |{type:'project.import';brief:Brief;id:string;time:string}
+ |{type:'project.recoverRevision';id:string;expected:number;revision:number;newId:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
  |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string}
  |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[];time:string};
@@ -144,6 +157,21 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   const brief=parseBrief(command.brief,true);
   const project=recordProjectEvent({schema:1,id:command.id,createdAt:command.time,updatedAt:command.time,revision:1,brief},command.type==='project.import'?'restored':'created',command.time);
   return {state:{schema:1,projects:[project,...s.projects],draft:command.type==='project.import'?s.draft:{schema:1,revision:s.draft.revision+1,brief:{...emptyBrief}}},project};
+ }
+ case 'project.recoverRevision':{
+  const current=s.projects.find(p=>p.id===command.id);
+  if(!current)throw new LocalFailure('INVALID','El proyecto no existe en este perfil.');
+  match(current.revision,command.expected);
+  const checkpoint=current.checkpoints?.find(row=>row.revision===command.revision);
+  if(!checkpoint)throw new LocalFailure('INVALID','La revisión no está disponible en este perfil.');
+  const suffix=' (recuperado r'+checkpoint.revision+')';
+  let name='';
+  for(const ch of checkpoint.brief.name){
+   if(name.length+ch.length+suffix.length>maxLength.name)break;
+   name+=ch;
+  }
+  name=name.trimEnd()+suffix;
+  return applyCommand(s,{type:'project.import',id:command.newId,time:command.time,brief:{...checkpoint.brief,name}});
  }
  case 'project.openFolder':{
   const {id,revision}=command;
@@ -190,7 +218,11 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   if(!Number.isFinite(Date.parse(command.time)))throw new LocalFailure('INVALID','La fecha de actualización no es válida.');
   const updatedAt=Date.parse(command.time)<Date.parse(current.updatedAt)?current.updatedAt:command.time;
   if(!Number.isSafeInteger(current.revision+1))throw new LocalFailure('INVALID','El proyecto alcanzó el límite de revisiones.');
-  const project=recordProjectEvent({...current,brief,updatedAt,revision:current.revision+1},'updated',command.time);
+  const previousSavedAt=new Date(current.updatedAt).toISOString();
+  if(!exactTime(previousSavedAt))throw new LocalFailure('INVALID','La fecha de la revisión anterior no se puede conservar.');
+  const checkpoint:LocalCheckpoint={schema:1,revision:current.revision,savedAt:previousSavedAt,brief:current.brief};
+  const checkpoints=[...(current.checkpoints??[]),checkpoint].slice(-maxLocalCheckpoints);
+  const project=recordProjectEvent({...current,brief,updatedAt,revision:current.revision+1,checkpoints},'updated',command.time);
   return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  }

@@ -121,3 +121,18 @@ Los proyectos anteriores no reciben eventos inventados. Las copias de
 definición no transportan esta actividad, y el historial de la carpeta
 sigue separado. No es un registro de seguridad, un historial Git ni un
 registro de ejecuciones.
+
+## Recuperar una revisión local anterior
+
+Al guardar un cambio real, se conserva la definición previa en la misma
+transacción local. Se guardan hasta diez revisiones anteriores por proyecto
+en este perfil, sin copiar archivos ni enviar información. No se crean
+copias retroactivas de ediciones hechas antes de esta versión.
+
+En **Revisiones anteriores**, compara los campos que cambiaron y elige
+**Crear proyecto desde esta revisión** si necesitas recuperar esa definición.
+Se crea un identificador nuevo: se conserva el proyecto actual, el borrador y
+las copias físicas. La recuperación no hereda historial, carpeta vinculada
+ni aprobación de requisitos. Si otra pestaña guardó cambios, actualiza y
+vuelve a comparar. No es un repositorio Git ni reemplaza un respaldo fuera
+de la app; eliminar los datos del perfil elimina también estas revisiones.
