@@ -171,6 +171,17 @@ pub fn has_code_folder(data:&Path,id:&str)->Result<bool,WorkspaceError>{
     Ok(true)
 }
 
+/// Create or verify the fixed offline reference checkpoint in this project's linked code folder.
+/// Call only on explicit user action. Never accepts a path or source from the frontend.
+pub fn seed_code_checkpoint(data: &Path, id: &str) -> Result<String, WorkspaceError> {
+    let link = load_code_link(data, id)?.ok_or(WorkspaceError::WorktreeUnavailable)?;
+    let checked_source = || {
+        check_code_root(&link.root, id).map_err(|_| WorkspaceError::WorktreeUnavailable)?;
+        local_root(&link.root.join("codigo")).map_err(|_| WorkspaceError::WorktreeUnavailable)
+    };
+    super::git_seed::seed(&checked_source)
+}
+
 // selected_parent must come from the native chooser after explicit approval.
 pub fn create_code_folder(data:&Path,selected_parent:&Path,id:&str)->Result<(),WorkspaceError>{
     if !valid_project_id(id){return Err(WorkspaceError::Invalid);}
@@ -263,6 +274,23 @@ mod code_tests {
         create_code_folder(&data,&parent,A).unwrap();
         assert_eq!(fs::read_to_string(first.join("codigo").join("ejemplo.txt")).unwrap(),"existente");
         assert_eq!(fs::read_to_string(parent.join("propio.txt")).unwrap(),"mío");
+    }
+
+    #[test]
+    fn seeds_only_the_verified_project_and_preserves_other_folders() {
+        let dir=Scratch::new();
+        let data=dir.0.join("data");
+        assert!(seed_code_checkpoint(&data, A).is_err());
+        create_code_folder(&data, &dir.0, A).unwrap();
+        create_code_folder(&data, &dir.0, B).unwrap();
+        let first=dir.0.join(worktree_name(A));
+        let second=dir.0.join(worktree_name(B));
+        let id=seed_code_checkpoint(&data, A).unwrap();
+        assert_eq!(seed_code_checkpoint(&data, A).unwrap(), id);
+        assert!(first.join("codigo/referencia.git/HEAD").is_file());
+        fs::write(second.join(CODE_MARKER), "{}").unwrap();
+        assert!(matches!(seed_code_checkpoint(&data,B),Err(WorkspaceError::WorktreeUnavailable)));
+        assert_eq!(fs::read_dir(second.join("codigo")).unwrap().count(),0);
     }
 
     #[test]

@@ -9,6 +9,7 @@ use std::{
 use uuid::Uuid;
 
 pub mod folder_links;
+mod git_seed;
 
 pub const LIMIT_BYTES: usize = 96 * 1024;
 const KIND: &str = "fabricatech.project.snapshot";
@@ -67,6 +68,7 @@ pub enum WorkspaceError {
     IncompleteHistory,
     LinkedFolderUnavailable,
     WorktreeUnavailable,
+    CheckpointConflict,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -82,6 +84,7 @@ impl std::fmt::Display for WorkspaceError {
             Self::HistoryLimit => "La carpeta contiene demasiadas entradas para comprobar su historial.",
             Self::IncompleteHistory => "Hay copias no verificadas en la carpeta. Conservé la edición local y no agregué una revisión allí.",
             Self::WorktreeUnavailable => "La carpeta de código no está disponible o su identidad cambió. No se escribió nada.",
+            Self::CheckpointConflict => "La carpeta de código ya tiene contenido o el punto de control no coincide. No se reemplazó nada.",
             Self::LinkedFolderUnavailable => "La carpeta vinculada no está disponible o cambió. Selecciónala otra vez.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",
         })
