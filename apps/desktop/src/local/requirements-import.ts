@@ -3,7 +3,7 @@ import {LocalFailure,maxLength,validSourceName,type RequirementsOrigin} from './
 export const maxRequirementsFileBytes=32*1024;
 export type RequirementsSource=RequirementsOrigin&{text:string};
 export async function requirementsHash(text:string){
- const bytes=new TextEncoder().encode(text.trim());
+ const bytes=new TextEncoder().encode(text.replace(/\r\n?/g,'\n').trim());
  const digest=await crypto.subtle.digest('SHA-256',bytes);
  return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
 }

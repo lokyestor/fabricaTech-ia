@@ -555,3 +555,43 @@ test('la salida descargada abre como lista interactiva sin red ni archivos exter
   expect(remote).toEqual([]);
  }finally{await offline.close();}
 });
+
+test('la ficha exportada distingue líneas extraídas y texto modificado; rechaza una vista obsoleta',async({page,context})=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page);
+ await page.getByRole('button',{name:'Cargar requisitos de archivo'}).click();
+ const importDialog=page.getByRole('dialog');
+ await importDialog.locator('input[type=file]').setInputFiles({
+  name:'fuente-ficticia.md',mimeType:'text/markdown',buffer:Buffer.from('Encabezado\r\n\r\nConsultar catálogo')
+ });
+ await importDialog.getByRole('button',{name:'Reemplazar texto en el formulario'}).click();
+ await page.getByRole('button',{name:'Guardar proyecto local'}).click();
+ const dialog=page.getByRole('dialog',{name:'Confirmar requisitos'});
+ async function confirm(exclude:string){
+  await page.getByRole('button',{name:'Revisar requisitos'}).click();
+  await dialog.getByRole('checkbox',{name:new RegExp(exclude)}).uncheck();
+  await dialog.getByRole('button',{name:'Confirmar 1 requisito'}).click();
+ }
+ async function exportSpec(){
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar ficha JSON'}).click()]);
+  const path=await download.path();
+  return JSON.parse(await readFile(path,'utf8'));
+ }
+ await confirm('Línea 1: Encabezado');
+ await expect(page.getByText('La definición coincide con el texto extraído del archivo de origen.')).toBeVisible();
+ expect((await exportSpec()).requirements[0].source).toEqual({kind:'extracted-text',line:3});
+ const other=await context.newPage();
+ await other.goto(page.url());await other.getByRole('button',{name:'Editar proyecto'}).click();
+ await other.getByRole('textbox',{name:'Qué debe hacer'}).fill('Encabezado editado\n\nConsultar catálogo');
+ await other.getByRole('button',{name:'Guardar cambios'}).click();
+ await expect(other.getByText('Necesita reconfirmación')).toBeVisible();
+ await other.close();
+ await page.getByRole('button',{name:'Descargar ficha JSON'}).click();
+ await expect(page.getByRole('alert')).toContainText('revisión guardada más reciente');
+ await expect(page.getByRole('button',{name:'Descargar ficha JSON'})).toHaveCount(0);
+ await confirm('Línea 1: Encabezado editado');
+ await expect(page.getByText('La definición difiere del texto extraído. Solo se citan sus líneas guardadas.')).toBeVisible();
+ const edited=await exportSpec();
+ expect(edited.originIntegrity).toBe('definition-edited');
+ expect(edited.requirements[0].source).toEqual({kind:'saved-definition',line:3});
+});

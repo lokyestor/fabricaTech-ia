@@ -26,11 +26,3 @@ export function confirmedSpec(project:LocalProject){
  return {schema:1,kind:'fabricatech.project.spec',projectId:project.id,revision:project.revision,confirmedAt:review.confirmedAt,
   name,idea,audience,platform,...(requirementsOrigin?{importReference:requirementsOrigin}:{}),requirements};
 }
-export function downloadConfirmedSpec(project:LocalProject){
- const spec=confirmedSpec(project);
- if(!spec)return;
- const url=URL.createObjectURL(new Blob([JSON.stringify(spec,null,2)+'\n'],{type:'application/json'}));
- const a=document.createElement('a');
- a.href=url;a.download='ProjectSpec-'+project.id+'-r'+project.revision+'.json';a.click();
- setTimeout(()=>URL.revokeObjectURL(url),3000);
-}

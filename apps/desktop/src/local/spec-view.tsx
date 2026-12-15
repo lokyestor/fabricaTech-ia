@@ -1,17 +1,45 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Badge,Card,Modal,Notice} from '../components';
 import {LocalFailure,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
-import {candidateRequirements,confirmedSpec,downloadConfirmedSpec,maxSpecRows} from './spec';
+import {candidateRequirements,confirmedSpec,maxSpecRows} from './spec';
+import {buildSpecExport,downloadSpecExport,originMessage,requirementOriginIntegrity} from './spec-export';
 
 export function LocalSpec({project,update}:{project:LocalProject;update:(state:LocalState)=>void}){
  const [reviewing,setReviewing]=useState(false),[refreshError,setRefreshError]=useState('');
  const spec=confirmedSpec(project);
+ const [verified,setVerified]=useState<{project:LocalProject;result:Awaited<ReturnType<typeof requirementOriginIntegrity>>}|null>(null);
+ const [exporting,setExporting]=useState(false);
+ const integrity=verified?.project===project?verified.result:undefined;
+ useEffect(()=>{
+  if(!confirmedSpec(project))return;
+  let current=true;
+  void requirementOriginIntegrity(project).then(result=>{if(current)setVerified({project,result});});
+  return ()=>{current=false;};
+ },[project]);
+ async function download(){
+  if(exporting||!spec)return;
+  setExporting(true);setRefreshError('');
+  try{
+   const result=await buildSpecExport(project);
+   const latest=await indexedProjects.read();
+   const current=latest.projects.find(row=>row.id===project.id);
+   if(!result||current?.revision!==project.revision||current.specReview?.revision!==project.revision){
+    update(latest);
+    setRefreshError('Se cargó la revisión guardada más reciente. Revisa la ficha antes de descargar.');
+    return;
+   }
+   downloadSpecExport(result);
+  }catch{setRefreshError('No se pudo exportar la ficha guardada.');}
+  finally{setExporting(false);}
+ }
  return <Card title="Ficha de requisitos">
  {spec?<><Badge tone="good">Confirmada para la revisión {spec.revision}</Badge>
  <details className="local-copy-change"><summary>Ver {spec.requirements.length} requisitos confirmados</summary>
- <ol>{spec.requirements.map(row=><li key={row.id}><span className="muted">{row.id}</span> {row.text}</li>)}</ol></details>
- <button type="button" className="button" onClick={()=>downloadConfirmedSpec(project)}>Descargar ficha JSON</button></>:
+ <ol>{spec.requirements.map(row=><li key={row.id}><span className="muted">{row.id}</span> {row.text}
+ <small className="muted"> · {integrity==='matches-extracted-text'?'Línea '+row.definitionLine+' del texto extraído':'Línea '+row.definitionLine+' de la definición'}</small></li>)}</ol></details>
+ <p className="muted" aria-live="polite">{integrity?originMessage[integrity]:'Comprobando el origen de la ficha…'}</p>
+ <button type="button" className="button" disabled={exporting} onClick={()=>void download()}>Descargar ficha JSON</button></>:
  <><Badge>{project.specReview?'Necesita reconfirmación':'Pendiente de confirmar'}</Badge>
  <p>{project.specReview?'La definición cambió. Revisa los requisitos de esta revisión antes de volver a confirmar.':'Revisa qué líneas describen funciones que realmente debe cumplir el proyecto.'}</p>
  <button type="button" className="button" onClick={()=>{setRefreshError('');setReviewing(true);}}>Revisar requisitos</button></>}

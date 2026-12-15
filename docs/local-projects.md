@@ -95,8 +95,13 @@ Los escaneos necesitan OCR por separado. Comprueba la vista previa.
 Cada línea no vacía de la definición guardada se presenta para revisión.
 Antes de confirmar, desmarca títulos y notas. Los requisitos seleccionados
 quedan asociados al identificador del proyecto y a su revisión; la ficha
-JSON conserva el número de línea de la definición guardada, no del
-documento original. No se usa IA ni se envía el texto.
+JSON conserva el número de línea guardado. Si la huella de todo el texto
+coincide con el archivo importado, también sitúa cada requisito en una línea
+del texto extraído y normalizado. No atribuye páginas o coordenadas en Word
+o PDF. Si la definición cambió (aunque el requisito seleccionado no cambie)
+o no se pudo verificar la huella, solo se citan líneas de la definición.
+No se usa IA ni se envía el texto; la descarga comprueba antes que la ficha
+siga vigente en el perfil.
 
 Cambiar una definición invalida la ficha; guardarla sin cambios no. La
 confirmación de una revisión no puede pisarse desde otra pestaña. Restaurar
