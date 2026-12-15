@@ -9,6 +9,7 @@ import {requirementsHash} from './requirements-import';
 import {LocalSpec} from './spec-view';
 import {LocalPolicyCard} from './policy-view';
 import {LocalReferenceCard} from './reference-view';
+import {ReferenceVerifier} from './reference-verifier-view';
 import {LocalCheckpoints} from './checkpoints-view';
 import {FolderHistoryList,LinkedFolder,OpenProjectFolder,ProjectFolder,type FolderSaveNote} from './folder-view';
 import './view.css';
@@ -48,7 +49,7 @@ export function LocalWorkspace({path}:{path:string}){
  <p className="muted">{desktopHost()?'Los proyectos quedan en el almacenamiento de esta app. Los respaldos se guardan en la carpeta que elijas.':'Los datos quedan en este navegador y perfil. No se sincronizan ni se envían.'} No pegues claves ni datos confidenciales.</p>
  {readError?<Card title="Almacenamiento no disponible"><Notice error>{readError}</Notice><button className="button" onClick={()=>{setReadError('');setReadAttempt(x=>x+1)}}>Reintentar lectura</button></Card>:!state?<p role="status">Abriendo el espacio local…</p>:isHome?
  <><h1>Mis proyectos locales</h1>{state.projects.length?<div className="grid">{state.projects.map(p=><Card key={p.id} title={p.brief.name}><Badge tone={p.specReview?.revision===p.revision?'good':undefined}>{localProjectStatus(p)}</Badge><p className="spacer">{p.brief.idea}</p><p className="muted">{p.brief.platform} · revisión {p.revision}</p><a className="button" href={projectUrl(p.id)}>Abrir proyecto: {p.brief.name}</a></Card>)}</div>:<Card title="Todavía no tienes proyectos guardados"><p>Parte por definir qué quieres crear. No se ejecutará código.</p><a href={base+'/crear'}>Empezar un proyecto local</a></Card>}
- {state.draft.brief.name&&<Card title="Borrador guardado"><p>{state.draft.brief.name}</p><a href={base+'/crear'}>Retomar borrador</a></Card>}</>:
+ {state.draft.brief.name&&<Card title="Borrador guardado"><p>{state.draft.brief.name}</p><a href={base+'/crear'}>Retomar borrador</a></Card>}<ReferenceVerifier/></>:
  isDraft?<LocalEditor key="draft" title="Crear proyecto local" initial={state.draft.brief} revision={state.draft.revision} update={setState}/>:
  project?<LocalProjectView key={project.id} project={project} update={setState}/>:
  <Card title="Proyecto no encontrado"><p>Este identificador no corresponde a un proyecto guardado en este perfil.</p><a href={base}>Volver a mis proyectos locales</a></Card>}

@@ -529,6 +529,14 @@ test('la salida descargada abre como lista interactiva sin red ni archivos exter
  const [download]=await Promise.all([page.waitForEvent('download'),dialog.getByRole('button',{name:'Descargar ZIP de la lista web'}).click()]);
  const zipPath=testInfo.outputPath('referencia-web.zip');
  await download.saveAs(zipPath);
+ await page.getByRole('link',{name:'Mis proyectos locales'}).click();
+ await page.getByRole('button',{name:'Verificar ZIP de referencia'}).click();
+ const verifier=page.getByRole('dialog',{name:'Verificar ZIP de referencia'});
+ await verifier.getByLabel('Archivo ZIP de referencia').setInputFiles(zipPath);
+ await expect(verifier.getByText('Coinciden las 3 huellas del manifiesto. Revisión 1; requisitos: 2.')).toBeVisible();
+ await verifier.getByLabel('Archivo ZIP de referencia').setInputFiles({name:'invalido.zip',mimeType:'application/zip',buffer:Buffer.from('No es un ZIP')});
+ await expect(verifier.getByRole('alert')).toContainText('No se pudo leer el ZIP');
+ await expect(verifier.getByText(/Coinciden las 3 huellas/)).toHaveCount(0);
  const zipBytes=Uint8Array.from(await readFile(zipPath));
  const zip=new ZipReader(new BlobReader(new Blob([zipBytes])));
  const files=await zip.getEntries();

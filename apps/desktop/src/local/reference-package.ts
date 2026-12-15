@@ -3,6 +3,11 @@ import {localPolicyEvidence} from './policy.ts';
 import {confirmedSpec} from './spec.ts';
 
 export const referenceRecipe={id:'web.offline-requirements-checklist',version:1} as const;
+export const referenceContentNames=['index.html','LEEME.txt','politica.json'] as const;
+export async function sha256Hex(bytes:Uint8Array<ArrayBuffer>){
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
 export function referenceAvailability(project:LocalProject){
  if(project.brief.platform!=='Web')return 'La receta de referencia está disponible solo para proyectos Web.';
  if(!confirmedSpec(project))return 'Confirma los requisitos de esta revisión.';
@@ -60,8 +65,7 @@ ${items}
  ];
  const entries=await Promise.all(files.map(async file=>{
   const bytes=encoder.encode(file.content);
-  const digest=await crypto.subtle.digest('SHA-256',bytes);
-  return {path:file.name,bytes:bytes.length,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+  return {path:file.name,bytes:bytes.length,sha256:await sha256Hex(bytes)};
  }));
  const manifest={schema:1,kind:'fabricatech.reference.package',recipe:referenceRecipe,projectId:project.id,revision:spec.revision,policyReview:policy.review,
   requirements:spec.requirements.map(({id,definitionLine})=>({id,definitionLine})),files:entries};

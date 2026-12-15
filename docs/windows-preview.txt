@@ -29,6 +29,8 @@ PRUEBA OPCIONAL: LISTA WEB SIN CONEXION
 - En el proyecto de prueba, elige la plataforma Web y confirma uno o
   mas requisitos ficticios. En Politica local, guarda la revision.
 - En Salida web de referencia, prepara y descarga el ZIP de la lista.
+- En Mis proyectos locales, prueba Verificar ZIP de referencia. Las
+  tres huellas deben coincidir antes de abrir la pagina de prueba.
 - Extrae ese ZIP y abre index.html en un navegador. Comprueba que
   puedes marcar las casillas aun sin conexion. No publica nada y no
   es una aplicacion que implemente los requisitos.

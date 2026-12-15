@@ -178,3 +178,12 @@ no implementa las funciones descritas y no certifica un stack ni una entrega.
 El manifiesto permite detectar modificaciones de los archivos, no autenticar
 a quien generó el ZIP. Volver a guardar el proyecto o su política invalida
 una vista de descarga abierta desde una revisión anterior.
+
+
+Desde **Mis proyectos locales → Verificar ZIP de referencia** puedes
+comprobar ese paquete sin extraerlo. Se aceptan hasta 128 KB y solo los cuatro
+archivos de esta receta y versión. Se comprueba que los tres archivos de
+contenido coincidan con las huellas declaradas y que el registro de política
+corresponda a la revisión. La app no abre el HTML, no escribe en disco y no
+importa ningún proyecto. Un ZIP puede ser coherente y aun así no tener un
+origen de confianza; esto no es una comprobación de autoría ni una firma.
