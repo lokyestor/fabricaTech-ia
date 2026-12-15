@@ -197,3 +197,11 @@ definición ni la ficha. El texto se previsualiza antes de guardar, se puede
 quitar y no sale en la ficha, copias portables, registro de política ni ZIP.
 Al revisar otra versión del proyecto se puede conservar o reemplazar.
 Es una referencia manual, no un control automático de la política.
+
+La ficha permite clasificar requisitos confirmados como función, calidad,
+datos o restricción. Es opcional: lo que no se clasifica permanece sin
+categoría y no se infiere nada. El JSON conserva los IDs y el texto literal,
+añade un bloque versionado con plataforma y categorías, y una huella SHA-256
+calculada sobre el objeto completo sin el campo `integrity` (UTF-8,
+`JSON.stringify`). No autentica el archivo ni sustituye la validación de
+trazabilidad a decisiones, cambios y pruebas del Word.

@@ -2,12 +2,13 @@ import {useEffect,useState} from 'react';
 import {Badge,Card,Modal,Notice} from '../components';
 import {LocalFailure,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
-import {candidateRequirements,confirmedSpec,maxSpecRows} from './spec';
+import {candidateRequirements,confirmedSpec,maxSpecRows,requirementKinds,type RequirementKind} from './spec';
 import {buildSpecExport,downloadSpecExport,originMessage,requirementOriginIntegrity} from './spec-export';
 
 export function LocalSpec({project,update}:{project:LocalProject;update:(state:LocalState)=>void}){
  const [reviewing,setReviewing]=useState(false),[refreshError,setRefreshError]=useState('');
  const spec=confirmedSpec(project);
+ const kinds=new Map(project.specReview?.classifications?.map(row=>[row.line,row.kind]));
  const [verified,setVerified]=useState<{project:LocalProject;result:Awaited<ReturnType<typeof requirementOriginIntegrity>>}|null>(null);
  const [exporting,setExporting]=useState(false);
  const integrity=verified?.project===project?verified.result:undefined;
@@ -37,6 +38,7 @@ export function LocalSpec({project,update}:{project:LocalProject;update:(state:L
  {spec?<><Badge tone="good">Confirmada para la revisión {spec.revision}</Badge>
  <details className="local-copy-change"><summary>Ver {spec.requirements.length} requisitos confirmados</summary>
  <ol>{spec.requirements.map(row=><li key={row.id}><span className="muted">{row.id}</span> {row.text}
+ {kinds.has(row.definitionLine)&&<small className="muted"> · {requirementKinds[kinds.get(row.definitionLine)!]}</small>}
  <small className="muted"> · {integrity==='matches-extracted-text'?'Línea '+row.definitionLine+' del texto extraído':'Línea '+row.definitionLine+' de la definición'}</small></li>)}</ol></details>
  <p className="muted" aria-live="polite">{integrity?originMessage[integrity]:'Comprobando el origen de la ficha…'}</p>
  <button type="button" className="button" disabled={exporting} onClick={()=>void download()}>Descargar ficha JSON</button></>:
@@ -56,12 +58,15 @@ function ReviewSpec({project,close,save,refresh}:{project:LocalProject;close:()=
  const candidates=candidateRequirements(project.brief.requirements);
  const oversized=candidates.length>maxSpecRows;
  const [selected,setSelected]=useState<number[]>(()=>oversized?[]:candidates.map(row=>row.line));
+ const [classifications,setClassifications]=useState<Record<number,RequirementKind|undefined>>({});
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[conflict,setConflict]=useState(false);
  async function confirm(){
   if(busy||conflict||!selected.length||oversized)return;
   setBusy(true);setError('');
   try{
-   const r=await indexedProjects.dispatch({type:'spec.confirm',id:project.id,expected:project.revision,lines:[...selected].sort((a,b)=>a-b),time:new Date().toISOString()});
+   const lines=[...selected].sort((a,b)=>a-b);
+   const r=await indexedProjects.dispatch({type:'spec.confirm',id:project.id,expected:project.revision,lines,
+    classifications:lines.flatMap(line=>classifications[line]===undefined?[]:[{line,kind:classifications[line]!}]),time:new Date().toISOString()});
    save(r.state);
   }catch(e){
    if(e instanceof LocalFailure&&e.code==='CONFLICT'){
@@ -77,6 +82,12 @@ function ReviewSpec({project,close,save,refresh}:{project:LocalProject;close:()=
  <input type="checkbox" checked={selected.includes(row.line)} onChange={e=>{const checked=e.target.checked;setSelected(prev=>checked?[...prev,row.line]:prev.filter(n=>n!==row.line));}}/>
  <span><span className="muted">Línea {row.line}: </span>{row.text}</span>
  </label>)}</div></fieldset>}
+ {!oversized&&selected.length>0&&<details className="local-copy-change"><summary>Clasificar requisitos seleccionados (opcional)</summary>
+ <fieldset className="local-form-fields" disabled={busy||conflict}><legend>Tipo de requisito</legend>
+ {candidates.filter(row=>selected.includes(row.line)).map(row=><label className="field" key={row.line}>Tipo de la línea {row.line}: {row.text}
+ <select value={classifications[row.line]??''} onChange={e=>{const value=e.target.value as RequirementKind|'';setClassifications(prev=>({...prev,[row.line]:value||undefined}));}}>
+ <option value="">Sin clasificar</option>{Object.entries(requirementKinds).map(([kind,label])=><option value={kind} key={kind}>{label}</option>)}
+ </select></label>)}</fieldset></details>}
  {error&&<Notice error>{error}</Notice>}
  {conflict?<button type="button" className="button" onClick={()=>void refresh()}>Cargar definición guardada</button>:
  <button type="button" className="button primary" disabled={busy||oversized||!selected.length} onClick={()=>void confirm()}>Confirmar {selected.length} {selected.length===1?'requisito':'requisitos'}</button>}

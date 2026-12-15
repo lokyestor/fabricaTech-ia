@@ -1,4 +1,4 @@
-import {isSpecSelection,maxSpecRows,type SpecReview} from './spec.ts';
+import {isSpecSelection,maxSpecRows,parseClassifications,type Classification,type SpecReview} from './spec.ts';
 import {localPolicyBaseline,parseMappings,type LocalPolicyReview,type PolicyMapping,type PolicySource} from './policy.ts';
 export const platforms=['Web','Móvil','Escritorio'] as const;
 export type Platform=typeof platforms[number];
@@ -132,7 +132,9 @@ export function readState(x:unknown):LocalState {
      ||!Array.isArray(review.lines)||!review.lines.length||review.lines.length>maxSpecRows
      ||!review.lines.every((l,i,a)=>typeof l==='number'&&Number.isSafeInteger(l)&&l>=1&&l<=maxLength.requirements&&(i===0||a[i-1]<l))
      ||(review.revision===p.revision&&!isSpecSelection(brief.requirements,review.lines)))throw Error();
-    project.specReview={schema:1,revision:review.revision,confirmedAt:review.confirmedAt,lines:[...review.lines]};
+    const classifications=parseClassifications(review.classifications,review.lines);
+    if(!classifications)throw Error();
+    project.specReview={schema:1,revision:review.revision,confirmedAt:review.confirmedAt,lines:[...review.lines],...(classifications.length?{classifications}:{})};
    }
    if(p.folderHistory!==undefined)project.folderHistory=parseFolderHistory(p.folderHistory,p.revision);
    if(p.events!==undefined)project.events=parseProjectEvents(p.events,project);
@@ -157,7 +159,7 @@ export type Command=
  |{type:'project.import';brief:Brief;id:string;time:string}
  |{type:'project.recoverRevision';id:string;expected:number;revision:number;newId:string;time:string}
  |{type:'project.update';brief:Brief;expected:number;id:string;time:string}
- |{type:'spec.confirm';lines:number[];expected:number;id:string;time:string}
+ |{type:'spec.confirm';lines:number[];classifications?:Classification[];expected:number;id:string;time:string}
  |{type:'policy.save';id:string;expected:number;expectedSerial:number;mappings:PolicyMapping[];source?:PolicySource|null;time:string}
  |{type:'project.openFolder';id:string;revision:number;brief:Brief;history:HistoryEntry[];time:string};
 export type Outcome={state:LocalState;project?:LocalProject};
@@ -221,11 +223,14 @@ export function applyCommand(s:LocalState,command:Command):Outcome {
   match(current.revision,command.expected);
   if(!Array.isArray(command.lines)||!isSpecSelection(current.brief.requirements,command.lines)||!Number.isFinite(Date.parse(command.time)))
    throw new LocalFailure('INVALID','Selecciona al menos un requisito válido antes de confirmar.');
+  const classifications=parseClassifications(command.classifications,command.lines);
+  if(!classifications)throw new LocalFailure('INVALID','Solo se pueden clasificar requisitos seleccionados.');
   if(current.specReview?.revision===current.revision){
-   if(JSON.stringify(current.specReview.lines)===JSON.stringify(command.lines))return {state:s,project:current};
+   if(JSON.stringify(current.specReview.lines)===JSON.stringify(command.lines)
+    &&JSON.stringify(current.specReview.classifications??[])===JSON.stringify(classifications))return {state:s,project:current};
    throw new LocalFailure('CONFLICT','Esta revisión ya tiene una ficha confirmada. Ábrela de nuevo para verla.');
   }
-  const project=recordProjectEvent({...current,specReview:{schema:1,revision:current.revision,confirmedAt:command.time,lines:[...command.lines]}},'confirmed',command.time);
+  const project=recordProjectEvent({...current,specReview:{schema:1,revision:current.revision,confirmedAt:command.time,lines:[...command.lines],...(classifications.length?{classifications}:{})}},'confirmed',command.time);
   return {state:{...s,projects:s.projects.map(p=>p.id===project.id?project:p)},project};
  }
  case 'policy.save':{

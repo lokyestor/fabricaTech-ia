@@ -41,3 +41,15 @@ test('una ficha escrita a mano solo cita la línea guardada',async()=>{
  assert.equal(result.importReference,undefined);
  assert.deepEqual(result.requirements[0].source,{kind:'saved-definition',line:1});
 });
+
+test('exporta categorías explícitas con su identificador y una huella comprobable',async()=>{
+ const project=applyCommand(makeState(),{type:'project.create',id,time,expected:0,brief:base});
+ const confirm={type:'spec.confirm',id,time,expected:1,lines:[1]} as const;
+ assert.throws(()=>applyCommand(project.state,{...confirm,lines:[1],classifications:[{line:2,kind:'feature'}]}),/seleccionados/);
+ const approved=applyCommand(project.state,{...confirm,lines:[1],classifications:[{line:1,kind:'feature'}]});
+ const result=(await buildSpecExport(approved.project!))!;
+ const {integrity,...payload}=result;
+ assert.deepEqual(payload.canonical,{schema:1,target:'web',requirements:[{id:'REQ-R1-L1',origin:'explicit',category:'feature'}]});
+ const digest=(await import('node:crypto')).createHash('sha256');
+ assert.equal(integrity.sha256,digest.update(JSON.stringify(payload),'utf8').digest('hex'));
+});

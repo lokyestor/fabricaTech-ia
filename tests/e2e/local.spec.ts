@@ -221,6 +221,8 @@ test('ficha de requisitos seleccionable y reabrible; un cambio exige reconfirmac
  await page.getByRole('button',{name:'Revisar requisitos'}).click();
  const dialog=page.getByRole('dialog',{name:'Confirmar requisitos'});
  await dialog.getByRole('checkbox',{name:/Línea 1: Notas/}).uncheck();
+ await dialog.getByText('Clasificar requisitos seleccionados (opcional)',{exact:true}).click();
+ await dialog.getByLabel(/Tipo de la línea 3:/).selectOption('feature');
  await dialog.getByRole('button',{name:'Confirmar 2 requisitos'}).click();
  await expect(page.getByText('Confirmada para la revisión 1')).toBeVisible();
  await page.reload();
@@ -234,7 +236,9 @@ test('ficha de requisitos seleccionable y reabrible; un cambio exige reconfirmac
  const stream=await download.createReadStream();
  let raw='';
  for await(const chunk of stream)raw+=chunk.toString();
- expect(JSON.parse(raw).requirements.map((r:{text:string})=>r.text)).toEqual(['Consultar existencias','Ver productos']);
+ const structured=JSON.parse(raw);
+ expect(structured.requirements.map((r:{text:string})=>r.text)).toEqual(['Consultar existencias','Ver productos']);
+ expect(structured.canonical.requirements.map((r:{category:string|null})=>r.category)).toEqual(['feature',null]);
  await page.getByRole('button',{name:'Editar proyecto'}).click();
  await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Consultar existencias actualizadas');
  await page.getByRole('button',{name:'Guardar cambios'}).click();

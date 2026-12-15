@@ -1,7 +1,23 @@
 import type {LocalProject} from './core.ts';
 
 export const maxSpecRows=100;
-export type SpecReview={schema:1;revision:number;confirmedAt:string;lines:number[]};
+export const requirementKinds={feature:'Función',quality:'Calidad',data:'Datos',constraint:'Restricción'} as const;
+export type RequirementKind=keyof typeof requirementKinds;
+export type Classification={line:number;kind:RequirementKind};
+export type SpecReview={schema:1;revision:number;confirmedAt:string;lines:number[];classifications?:Classification[]};
+export function parseClassifications(input:unknown,lines:readonly number[]):Classification[]|null{
+ if(input===undefined)return [];
+ if(!Array.isArray(input)||input.length>lines.length)return null;
+ const selected=new Set(lines),result:Classification[]=[];
+ let previous=0;
+ for(const row of input){
+  if(!row||typeof row!=='object'||Object.keys(row).length!==2||!Number.isSafeInteger(row.line)||row.line<=previous
+   ||!selected.has(row.line)||typeof row.kind!=='string'||!Object.hasOwn(requirementKinds,row.kind))return null;
+  previous=row.line;
+  result.push({line:row.line,kind:row.kind});
+ }
+ return result;
+}
 
 export function candidateRequirements(text:string){
  return text.replace(/\r\n?/g,'\n').split('\n').flatMap((raw,i)=>{

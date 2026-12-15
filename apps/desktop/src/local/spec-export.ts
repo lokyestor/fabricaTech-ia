@@ -22,12 +22,20 @@ export async function buildSpecExport(project:LocalProject){
  const spec=confirmedSpec(project);
  if(!spec)return null;
  const originIntegrity=await requirementOriginIntegrity(project);
- return {...spec,originIntegrity,requirements:spec.requirements.map(row=>({
+ const target={Web:'web',Móvil:'mobile',Escritorio:'desktop'} as const;
+ const categories=new Map(project.specReview?.classifications?.map(row=>[row.line,row.kind]));
+ const payload={...spec,originIntegrity,canonical:{schema:1,target:target[spec.platform],
+  requirements:spec.requirements.map(row=>({id:row.id,origin:'explicit' as const,category:categories.get(row.definitionLine)??null})),
+ },requirements:spec.requirements.map(row=>({
   ...row,
   source:originIntegrity==='matches-extracted-text'
    ?{kind:'extracted-text' as const,line:row.definitionLine}
    :{kind:'saved-definition' as const,line:row.definitionLine},
  }))};
+ const bytes=new TextEncoder().encode(JSON.stringify(payload));
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ const sha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+ return {...payload,integrity:{schema:1,encoding:'utf-8-json-stringify',sha256}};
 }
 
 export function downloadSpecExport(spec:NonNullable<Awaited<ReturnType<typeof buildSpecExport>>>){
