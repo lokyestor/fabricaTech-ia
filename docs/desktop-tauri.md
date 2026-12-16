@@ -143,3 +143,14 @@ que puede publicar un archivo sin reemplazar otro. La prueba usa archivos
 temporales sin datos del proyecto y los retira al terminar. Si falla,
 no empieza el repositorio. En Windows, usar un disco local NTFS con
 permiso de escritura; exFAT y FAT32 no permiten enlaces duros.
+
+### Receta Web para versiones (núcleo Rust)
+
+El núcleo genera una lista HTML local desde la selección vigente de una
+definición Web. La selección debe coincidir con las líneas de la copia
+verificada; solo incluye filas seleccionadas y el nombre del proyecto.
+El texto se escapa, no se aceptan fragmentos HTML, el documento no pide
+red y la receta canónica permite reconstruir los mismos bytes después.
+No lleva la idea, el público, el nombre del archivo importado ni el texto
+de políticas. La huella comprueba integridad, no sustituye consentimiento.
+Todavía no se escribe en Git ni se expone una acción de escritorio.

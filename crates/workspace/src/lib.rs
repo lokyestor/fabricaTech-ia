@@ -9,6 +9,7 @@ use std::{
 use uuid::Uuid;
 
 pub mod folder_links;
+pub mod web_revision;
 mod git_seed;
 
 pub const LIMIT_BYTES: usize = 96 * 1024;
