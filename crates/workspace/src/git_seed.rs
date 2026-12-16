@@ -1,7 +1,7 @@
 //! A narrow SHA-256 Git writer: one fixed reference tree, no shell, hooks,
 //! remotes, index, repository discovery or customer-defined source files.
 use super::{redirected, WorkspaceError};
-use flate2::{write::ZlibEncoder, Compression};
+use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -14,6 +14,7 @@ const CONFIG: &[u8] =
 const HEAD: &[u8] = b"ref: refs/heads/referencia\n";
 const INDEX: &[u8] = b"<!doctype html>\n<html lang=\"es\">\n<meta charset=\"utf-8\">\n<title>Referencia F\xc3\xa1bricaTech</title>\n<main><h1>Referencia local</h1><p>Este archivo es una base de prueba, no el producto generado.</p></main>\n</html>\n";
 const REPO: &str = "referencia.git";
+pub(super) const COPY: &str = "referencia-recuperada.html";
 
 fn object(kind: &str, contents: &[u8]) -> (String, [u8; 32], Vec<u8>) {
     let mut bytes = format!("{kind} {}\0", contents.len()).into_bytes();
@@ -71,10 +72,11 @@ fn zipped(bytes: &[u8]) -> Result<Vec<u8>, WorkspaceError> {
     encoder.finish().map_err(Into::into)
 }
 
-pub(super) fn seed(check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<String, WorkspaceError> {
+fn checkpoint(check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>, allow_create: bool) -> Result<Option<String>, WorkspaceError> {
     let source = check_source()?;
     let create = match fs::symlink_metadata(source.join(REPO)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !allow_create { return Ok(None); }
             if fs::read_dir(&source)?.next().is_some() {
                 return Err(WorkspaceError::CheckpointConflict);
             }
@@ -117,7 +119,45 @@ pub(super) fn seed(check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>) 
     } else {
         file(&heads, "referencia", branch.as_bytes(), false)?;
     }
-    Ok(commit_id)
+    Ok(Some(commit_id))
+}
+
+pub(super) fn seed(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<String, WorkspaceError> {
+    checkpoint(check, true)?.ok_or(WorkspaceError::CheckpointConflict)
+}
+
+pub(super) fn inspect(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<Option<String>, WorkspaceError> {
+    checkpoint(check, false)
+}
+
+pub(super) fn recover(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<(), WorkspaceError> {
+    let source = check()?;
+    inspect(check)?.ok_or(WorkspaceError::CheckpointConflict)?;
+    let (hash, _, expected) = object("blob", INDEX);
+    let (prefix, tail) = hash.split_at(2);
+    let bucket = dir(&dir(&dir(&source, REPO, false)?, "objects", false)?, prefix, false)?;
+    let path = bucket.join(tail);
+    let metadata = fs::symlink_metadata(&path)?;
+    if redirected(&metadata) || !metadata.is_file() || metadata.len() > 1024 {
+        return Err(WorkspaceError::CheckpointConflict);
+    }
+    let mut decoded = Vec::new();
+    ZlibDecoder::new(File::open(path)?.take(1025))
+        .take((expected.len() + 1) as u64)
+        .read_to_end(&mut decoded)?;
+    if decoded != expected || check()? != source {
+        return Err(WorkspaceError::CheckpointConflict);
+    }
+    let header = decoded.iter().position(|&byte| byte == 0).ok_or(WorkspaceError::CheckpointConflict)?;
+    let pending = format!(".referencia-copia-{}", uuid::Uuid::new_v4());
+    file(&source, &pending, &decoded[header + 1..], true)?;
+    let result = if check().is_ok_and(|current| current == source) {
+        fs::hard_link(source.join(&pending), source.join(COPY)).map_err(conflict_if_exists)
+    } else {
+        Err(WorkspaceError::WorktreeUnavailable)
+    };
+    if check().is_ok_and(|current| current == source) { let _ = fs::remove_file(source.join(pending)); }
+    result
 }
 
 #[cfg(test)]
@@ -129,6 +169,9 @@ mod tests {
         let temp = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&temp).unwrap();
         let root = temp.canonicalize().unwrap();
+        assert_eq!(inspect(&|| Ok(root.clone())).unwrap(), None);
+        assert!(!root.join(REPO).exists());
+        assert!(recover(&|| Ok(root.clone())).is_err());
         let id = seed(&|| Ok(root.clone())).unwrap();
         assert_eq!(id.len(), 64);
         assert_eq!(seed(&|| Ok(root.clone())).unwrap(), id);
@@ -146,6 +189,12 @@ mod tests {
             assert_eq!(run(&["rev-parse", "HEAD"]), format!("{id}\n").as_bytes());
             assert_eq!(run(&["show", "HEAD:index.html"]), INDEX);
         }
+        assert_eq!(inspect(&|| Ok(root.clone())).unwrap().as_deref(), Some(id.as_str()));
+        recover(&|| Ok(root.clone())).unwrap();
+        assert_eq!(fs::read(root.join(COPY)).unwrap(), INDEX);
+        fs::write(root.join(COPY), b"user changes").unwrap();
+        assert!(recover(&|| Ok(root.clone())).is_err());
+        assert_eq!(fs::read(root.join(COPY)).unwrap(), b"user changes");
         fs::write(root.join(REPO).join("refs/heads/referencia"), b"foreign\n").unwrap();
         assert!(seed(&|| Ok(root.clone())).is_err());
         assert_eq!(fs::read(root.join(REPO).join("refs/heads/referencia")).unwrap(), b"foreign\n");

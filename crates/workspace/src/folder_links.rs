@@ -171,15 +171,23 @@ pub fn has_code_folder(data:&Path,id:&str)->Result<bool,WorkspaceError>{
     Ok(true)
 }
 
-/// Create or verify the fixed offline reference checkpoint in this project's linked code folder.
-/// Call only on explicit user action. Never accepts a path or source from the frontend.
-pub fn seed_code_checkpoint(data: &Path, id: &str) -> Result<String, WorkspaceError> {
+fn checked_code_source(data: &Path, id: &str) -> Result<PathBuf, WorkspaceError> {
     let link = load_code_link(data, id)?.ok_or(WorkspaceError::WorktreeUnavailable)?;
-    let checked_source = || {
-        check_code_root(&link.root, id).map_err(|_| WorkspaceError::WorktreeUnavailable)?;
-        local_root(&link.root.join("codigo")).map_err(|_| WorkspaceError::WorktreeUnavailable)
-    };
-    super::git_seed::seed(&checked_source)
+    check_code_root(&link.root, id).map_err(|_| WorkspaceError::WorktreeUnavailable)?;
+    local_root(&link.root.join("codigo")).map_err(|_| WorkspaceError::WorktreeUnavailable)
+}
+
+/// Fixed offline reference operations; never accept a path or source from the frontend.
+pub fn seed_code_checkpoint(data: &Path, id: &str) -> Result<String, WorkspaceError> {
+    super::git_seed::seed(&|| checked_code_source(data, id))
+}
+
+pub fn inspect_code_checkpoint(data: &Path, id: &str) -> Result<Option<String>, WorkspaceError> {
+    super::git_seed::inspect(&|| checked_code_source(data, id))
+}
+
+pub fn recover_code_checkpoint(data: &Path, id: &str) -> Result<(), WorkspaceError> {
+    super::git_seed::recover(&|| checked_code_source(data, id))
 }
 
 // selected_parent must come from the native chooser after explicit approval.

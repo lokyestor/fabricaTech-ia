@@ -2,7 +2,7 @@
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 use fabricatech_workspace::folder_links;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 #[tauri::command]
 async fn workspace_save_snapshot(app: AppHandle, raw: String) -> Result<Option<String>, String> {
@@ -118,11 +118,60 @@ async fn workspace_create_code_folder(app:AppHandle,state:State<'_,FolderLinksLo
     }).await.map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?
 }
 
+#[tauri::command]
+async fn workspace_inspect_checkpoint(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String) -> Result<Option<String>, String> {
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock.0.lock().map_err(|_| "No pude consultar el punto de control.".to_string())?;
+        folder_links::inspect_code_checkpoint(&data, &project_id).map_err(|e| e.to_string())
+    }).await.map_err(|_| "No pude consultar el punto de control.".to_string())?
+}
+
+fn confirm_checkpoint(app: &AppHandle, title: &str, message: &str) -> bool {
+    app.dialog().message(message).title(title)
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show_with_result() == MessageDialogResult::Ok
+}
+
+#[tauri::command]
+async fn workspace_create_checkpoint(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String) -> Result<Option<String>, String> {
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !folder_links::has_code_folder(&data, &project_id).map_err(|e| e.to_string())? {
+            return Err("Prepara primero la carpeta del código.".into());
+        }
+        if !confirm_checkpoint(&app, "Crear punto de control local", "Se guardará un HTML fijo de referencia en el repositorio local de este proyecto. No se usarán tus requisitos ni se reemplazarán archivos.") {
+            return Ok(None);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude crear el punto de control.".to_string())?;
+        folder_links::seed_code_checkpoint(&data, &project_id).map(Some).map_err(|e| e.to_string())
+    }).await.map_err(|_| "No pude crear el punto de control.".to_string())?
+}
+
+#[tauri::command]
+async fn workspace_recover_checkpoint(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String) -> Result<bool, String> {
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !folder_links::has_code_folder(&data, &project_id).map_err(|e| e.to_string())? {
+            return Err("Prepara primero la carpeta del código.".into());
+        }
+        if !confirm_checkpoint(&app, "Recuperar copia de referencia", "Se verificará el commit y se guardará referencia-recuperada.html en la carpeta del código. No se reemplazará un archivo existente.") {
+            return Ok(false);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude recuperar la copia.".to_string())?;
+        folder_links::recover_code_checkpoint(&data, &project_id).map_err(|e| e.to_string())?;
+        Ok(true)
+    }).await.map_err(|_| "No pude recuperar la copia.".to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(FolderLinksLock::default())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_code_status,workspace_create_code_folder])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

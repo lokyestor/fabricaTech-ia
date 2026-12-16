@@ -637,6 +637,7 @@ test('la carpeta de código usa confirmación y un selector nativo sin enviar ru
   let choices=0;
   Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{invoke:async(command:string,args?:Record<string,unknown>)=>{
    if(command==='workspace_link_status')return false;
+   if(command==='workspace_inspect_checkpoint')return null;
    if(command==='workspace_code_status'||command==='workspace_create_code_folder'){
     if(Object.keys(args??{}).join(',')!=='projectId'||typeof args?.projectId!=='string'||!args.projectId.startsWith('local-'))throw Error('argumentos incorrectos');
     if(command==='workspace_code_status')return sessionStorage.getItem('code-folder')==='yes';
@@ -658,4 +659,52 @@ test('la carpeta de código usa confirmación y un selector nativo sin enviar ru
  await page.reload();
  await page.getByText('Carpeta del código',{exact:true}).click();
  await expect(page.getByText('Carpeta de código preparada en este equipo.')).toBeVisible();
+});
+
+test('el punto de control requiere una acción, se comprueba al reabrir y recupera sin sobrescribir',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  const commit='abc123'.repeat(10)+'89ab';
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{invoke:async(command:string,args?:Record<string,unknown>)=>{
+   if(Object.keys(args??{}).join(',')!=='projectId'||typeof args?.projectId!=='string'||!args.projectId.startsWith('local-'))throw Error('argumentos incorrectos');
+   if(command==='workspace_link_status')return false;
+   if(command==='workspace_code_status')return true;
+   if(command==='workspace_inspect_checkpoint')return sessionStorage.getItem('reference-created');
+   if(command==='workspace_create_checkpoint'){
+    if(!sessionStorage.getItem('creation-cancelled')){sessionStorage.setItem('creation-cancelled','1');return null;}
+    sessionStorage.setItem('reference-created',commit);
+    return commit;
+   }
+   if(command==='workspace_recover_checkpoint'){
+    if(sessionStorage.getItem('copied-reference'))throw 'No se reemplazó nada.';
+    if(!sessionStorage.getItem('recovery-cancelled')){sessionStorage.setItem('recovery-cancelled','1');return false;}
+    sessionStorage.setItem('copied-reference','1');
+    return true;
+   }
+   throw Error('fuera de alcance');
+  }}});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ const summary=page.getByText('Carpeta del código',{exact:true});
+ await summary.click();
+ const create=page.getByRole('button',{name:'Crear punto de control de referencia'});
+ await expect(create).toBeVisible();
+ expect(await page.evaluate(()=>sessionStorage.getItem('creation-cancelled'))).toBeNull();
+ await create.click();
+ await expect(create).toBeEnabled();
+ await expect(page.getByText(/Punto de control verificado/)).toHaveCount(0);
+ await create.click();
+ await expect(page.getByText(/Punto de control verificado/)).toContainText('abc123abc123');
+ await page.reload();
+ await summary.click();
+ await expect(page.getByText(/Punto de control verificado/)).toBeVisible();
+ const recover=page.getByRole('button',{name:'Recuperar HTML como copia'});
+ await recover.click();
+ await expect(recover).toBeEnabled();
+ await expect(page.getByText(/Copia recuperada/)).toHaveCount(0);
+ await recover.click();
+ await expect(page.getByText(/Copia recuperada/)).toContainText('referencia-recuperada.html');
+ await recover.click();
+ await expect(page.getByRole('alert')).toContainText('No se reemplazó nada.');
 });

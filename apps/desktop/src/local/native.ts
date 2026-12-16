@@ -41,3 +41,18 @@ export async function saveLinkedRevision(project:LocalProject){
 
 export const nativeCodeFolderStatus=(projectId:string)=>invoke<boolean>('workspace_code_status',{projectId});
 export const createNativeCodeFolder=(projectId:string)=>invoke<boolean|null>('workspace_create_code_folder',{projectId});
+
+async function checkpointId(command:string,projectId:string){
+ const result=await invoke<unknown>(command,{projectId});
+ if(result===null)return null;
+ if(typeof result!=='string'||!/^[0-9a-f]{64}$/.test(result))
+  throw new LocalFailure('INVALID','No se pudo verificar el identificador del punto de control.');
+ return result;
+}
+export const inspectNativeCheckpoint=(projectId:string)=>checkpointId('workspace_inspect_checkpoint',projectId);
+export const createNativeCheckpoint=(projectId:string)=>checkpointId('workspace_create_checkpoint',projectId);
+export async function recoverNativeCheckpoint(projectId:string){
+ const result=await invoke<unknown>('workspace_recover_checkpoint',{projectId});
+ if(typeof result!=='boolean')throw new LocalFailure('INVALID','No pude confirmar que se guardó la copia.');
+ return result;
+}

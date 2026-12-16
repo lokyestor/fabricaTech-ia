@@ -121,7 +121,7 @@ Este primer paso no crea un repositorio, no genera código, no comprueba
 capacidad para compilaciones y no es un sandbox frente a otros procesos.
 Las copias de definición siguen siendo independientes.
 
-### Checkpoint Git de referencia (motor local)
+### Punto de control Git de referencia (escritorio)
 
 La función del crate de workspace verifica el vínculo y el marcador antes
 de crear `codigo/referencia.git`. Es un repositorio Git SHA-256 sin carpeta
@@ -130,5 +130,9 @@ no el producto del usuario. No ejecuta Git; las pruebas de desarrollo sí
 comprueban `git fsck --strict` y recuperan `HEAD:index.html` con Git. No lee
 configuración de Git del usuario, no tiene hooks ni remotos y no inserta
 datos del proyecto. Una carpeta ocupada, un enlace o un repositorio
-incompleto se conservan sin sobrescribir. Todavía no hay acción en la
-interfaz, recuperación de archivos ni historial de commits sucesivos.
+incompleto se conservan sin sobrescribir. Desde **Carpeta del código**,
+la vista verifica el commit al abrirse; crear el punto o recuperar su
+HTML requiere confirmación nativa. La recuperación verifica el objeto y
+publica `codigo/referencia-recuperada.html` como copia nueva sin abrirla
+ni reemplazar otra. No hay historial de commits sucesivos, código generado
+según los requisitos ni restauración de un producto completo.
