@@ -162,4 +162,8 @@ sin duplicarlo; una revisión anterior o divergente no se agrega. La recuperaci�
 coteja hashes, cadena, proyecto y receta; crea `web-recuperada-r<N>.html` sin
 sobrescribir el original ni una copia previa. El guardado prueba el disco antes
 de iniciar el repositorio. Una interrupción puede dejar un guardado bloqueado
-que no se repara automáticamente. Todavía falta la acción de escritorio.
+que no se repara automáticamente. En **Carpeta del código → Versiones de
+la lista Web**, confirma una revisión Web nueva, previsualiza la selección
+y acepta el guardado nativo. Tras reiniciar, abre el historial y recupera
+la revisión elegida como copia con un nombre fijo. La ventana no recibe
+rutas ni abre archivos recuperados automáticamente.

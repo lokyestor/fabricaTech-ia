@@ -1,10 +1,13 @@
 import {useState} from 'react';
 import {Modal,Notice} from '../components';
+import {WebVersions} from './web-versions-view';
+import type {LocalProject,LocalState} from './core';
 import {
  createNativeCheckpoint,createNativeCodeFolder,desktopHost,inspectNativeCheckpoint,nativeCodeFolderStatus,recoverNativeCheckpoint,
 } from './native';
 
-export function CodeFolder({projectId}:{projectId:string}){
+export function CodeFolder({project,update}:{project:LocalProject;update:(state:LocalState)=>void}){
+ const projectId=project.id;
  const [status,setStatus]=useState<'ready'|'absent'|null>(null);
  const [checkpoint,setCheckpoint]=useState<string|null|undefined>(undefined);
  const [busy,setBusy]=useState(false),[open,setOpen]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -33,11 +36,11 @@ export function CodeFolder({projectId}:{projectId:string}){
  const recover=()=>run(async()=>{
   if(await recoverNativeCheckpoint(projectId))setNotice('Copia recuperada en la carpeta del código: referencia-recuperada.html.');
  });
- return <details className="local-copy-change" onToggle={e=>{if(e.currentTarget.open)void inspect();}}>
+ return <details className="local-copy-change" onToggle={e=>{if(e.target===e.currentTarget&&e.currentTarget.open)void inspect();}}>
  <summary>Carpeta del código</summary>
  <p>Es independiente de las copias de la definición. El punto de control guarda un HTML de prueba, no el código de tu producto.</p>
  {busy&&<p role="status">Operación local en curso…</p>}
- {status==='ready'&&<Notice>Carpeta de código preparada en este equipo.</Notice>}
+ {status==='ready'&&<><Notice>Carpeta de código preparada en este equipo.</Notice><WebVersions project={project} update={update}/></>}
  {status==='absent'&&<button type="button" className="button" disabled={busy} onClick={()=>{setError('');setOpen(true);}}>Preparar carpeta del código</button>}
  {status==='ready'&&checkpoint===null&&<button type="button" className="button" disabled={busy} onClick={()=>void create()}>Crear punto de control de referencia</button>}
  {status==='ready'&&checkpoint&&<>

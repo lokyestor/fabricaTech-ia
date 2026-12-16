@@ -167,11 +167,58 @@ async fn workspace_recover_checkpoint(app: AppHandle, state: State<'_, FolderLin
     }).await.map_err(|_| "No pude recuperar la copia.".to_string())?
 }
 
+#[tauri::command]
+async fn workspace_list_web_versions(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String) -> Result<Vec<folder_links::WebVersion>, String> {
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock.0.lock().map_err(|_| "No pude consultar el historial Web.".to_string())?;
+        folder_links::list_web_versions(&data, &project_id).map_err(|e| e.to_string())
+    }).await.map_err(|_| "No pude consultar el historial Web.".to_string())?
+}
+
+#[tauri::command]
+async fn workspace_save_web_version(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String, revision: u64, raw: String, lines: Vec<usize>) -> Result<Option<folder_links::WebVersion>, String> {
+    if project_id.len() != 42 || raw.len() > fabricatech_workspace::LIMIT_BYTES || !(1..=100).contains(&lines.len()) {
+        return Err("La revisión Web no tiene el formato esperado.".into());
+    }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !folder_links::has_code_folder(&data,&project_id).map_err(|e|e.to_string())? {
+            return Err("Prepara primero la carpeta del código.".into());
+        }
+        fabricatech_workspace::web_revision::from_confirmed_snapshot(&project_id, revision, &raw, &lines).map_err(|e|e.to_string())?;
+        let message = format!("Se guardarán el nombre del proyecto y {} requisitos elegidos de la revisión {revision} en versiones-web.git, en la carpeta de código que elegiste. No se publica nada ni se reemplazan versiones.", lines.len());
+        if !confirm_checkpoint(&app, "Guardar versión Web local", &message) { return Ok(None); }
+        let _guard = lock.0.lock().map_err(|_| "No pude guardar la versión Web.".to_string())?;
+        folder_links::save_web_version(&data,&project_id,revision,&raw,&lines).map(Some).map_err(|e|e.to_string())
+    }).await.map_err(|_| "No pude guardar la versión Web.".to_string())?
+}
+
+#[tauri::command]
+async fn workspace_recover_web_version(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String, revision: u64, commit: String) -> Result<Option<String>, String> {
+    if project_id.len() != 42 || commit.len() != 64 || !commit.bytes().all(|c| matches!(c,b'0'..=b'9' | b'a'..=b'f')) {
+        return Err("La versión Web no tiene el formato esperado.".into());
+    }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if !folder_links::list_web_versions(&data,&project_id).map_err(|e|e.to_string())?.iter().any(|v| v.revision == revision && v.commit == commit) {
+            return Err("La revisión elegida ya no coincide con el historial.".into());
+        }
+        let message = format!("Se guardará web-recuperada-r{revision}.html en la carpeta del código. No se sustituirá un archivo existente ni cambiará la revisión actual.");
+        if !confirm_checkpoint(&app, "Recuperar una versión Web", &message) { return Ok(None); }
+        let _guard = lock.0.lock().map_err(|_| "No pude recuperar la versión Web.".to_string())?;
+        folder_links::recover_web_version(&data,&project_id,revision,&commit).map(Some).map_err(|e|e.to_string())
+    }).await.map_err(|_| "No pude recuperar la versión Web.".to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(FolderLinksLock::default())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

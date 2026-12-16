@@ -708,3 +708,69 @@ test('el punto de control requiere una acción, se comprueba al reabrir y recupe
  await recover.click();
  await expect(page.getByRole('alert')).toContainText('No se reemplazó nada.');
 });
+
+test('las versiones Web se guardan tras confirmar y se recuperan sin cambiar la actual',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{invoke:async(command:string,args:Record<string,unknown>)=>{
+   if(command==='workspace_link_status')return false;
+   if(command==='workspace_code_status')return true;
+   if(command==='workspace_inspect_checkpoint')return null;
+   type Row={revision:number;commit:string;htmlSha256:string};
+   const rows=JSON.parse(sessionStorage.getItem('ft-web')??'[]') as Row[];
+   if(command==='workspace_list_web_versions')return rows;
+   if(command==='workspace_save_web_version'){
+    const {projectId,revision,raw,lines}=args;
+    if(Object.keys(args).sort().join(',')!=='lines,projectId,raw,revision'
+     ||typeof projectId!=='string'||typeof revision!=='number'||typeof raw!=='string'||JSON.stringify(lines)!=='[1]')throw 'Argumentos inválidos';
+    if(JSON.parse(raw).payload.sourceRevision!==revision)throw 'Snapshot antiguo';
+    if(!sessionStorage.getItem('ft-web-approved')){sessionStorage.setItem('ft-web-approved','first cancelled');return null;}
+    const row={revision,commit:String(revision).repeat(64),htmlSha256:'c'.repeat(64)};
+    rows.push(row);sessionStorage.setItem('ft-web',JSON.stringify(rows));return row;
+   }
+   if(command==='workspace_recover_web_version'){
+    if(args.revision!==1||args.commit!=='1'.repeat(64)||rows.length!==2)throw 'Se pidió otra versión';
+    return 'web-recuperada-r1.html';
+   }
+   throw 'Comando fuera de alcance';
+  }}});
+ });
+ await page.goto('/#/local/crear');await fillBrief(page);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ async function approve(){
+  await page.getByRole('button',{name:'Revisar requisitos'}).click();
+  await page.getByRole('dialog',{name:'Confirmar requisitos'}).getByRole('button',{name:'Confirmar 1 requisito'}).click();
+ }
+ async function history(){
+  await page.getByText('Carpeta del código',{exact:true}).click();
+  await page.getByText('Versiones de la lista Web',{exact:true}).click();
+ }
+ async function prepare(){
+  await page.getByRole('button',{name:'Preparar nueva versión Web'}).click();
+  const modal=page.getByRole('dialog',{name:'Guardar versión Web'});
+  await expect(modal).toBeVisible();
+  return modal;
+ }
+ await history();
+ await expect(page.getByText('Todavía no hay versiones Web guardadas.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Preparar nueva versión Web'})).toHaveCount(0);
+ await approve();
+ const dialog=await prepare();
+ expect(await page.evaluate(()=>sessionStorage.getItem('ft-web-approved'))).toBeNull();
+ await dialog.getByRole('button',{name:'Confirmar guardado local'}).click();
+ await expect(dialog.getByRole('button',{name:'Confirmar guardado local'})).toBeEnabled();
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('button',{name:'Confirmar guardado local'}).click();
+ await expect(page.getByText('Revisión 1 guardada en Git.')).toBeVisible();
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Mostrar fichas de productos');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await approve();
+ await history();
+ await (await prepare()).getByRole('button',{name:'Confirmar guardado local'}).click();
+ await expect(page.getByText('Revisión 2 guardada en Git.')).toBeVisible();
+ await page.reload();await history();
+ await page.getByRole('button',{name:'Recuperar revisión 1 como copia'}).click();
+ await expect(page.getByText(/Copia recuperada: web-recuperada-r1.html/)).toBeVisible();
+ await expect(page.getByText(/Revisión 2 · Última guardada/)).toBeVisible();
+});

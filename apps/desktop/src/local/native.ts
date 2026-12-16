@@ -56,3 +56,35 @@ export async function recoverNativeCheckpoint(projectId:string){
  if(typeof result!=='boolean')throw new LocalFailure('INVALID','No pude confirmar que se guardó la copia.');
  return result;
 }
+
+export type WebVersion={revision:number;commit:string;htmlSha256:string};
+const webHash=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+function parseWebVersion(value:unknown):WebVersion{
+ const row=value as Partial<WebVersion>|null;
+ if(!row||typeof row.revision!=='number'||!Number.isSafeInteger(row.revision)||row.revision<1
+  ||!webHash(row.commit)||!webHash(row.htmlSha256))
+  throw new LocalFailure('INVALID','No pude verificar la versión Web.');
+ return {revision:row.revision,commit:row.commit,htmlSha256:row.htmlSha256};
+}
+export async function listNativeWebVersions(projectId:string){
+ const result=await invoke<unknown>('workspace_list_web_versions',{projectId});
+ if(!Array.isArray(result)||result.length>24)throw new LocalFailure('INVALID','No pude verificar el historial Web.');
+ const rows=result.map(parseWebVersion);
+ if(rows.some((row,i)=>i>0&&row.revision<=rows[i-1].revision))
+  throw new LocalFailure('INVALID','El historial Web no está ordenado.');
+ return rows;
+}
+export async function saveNativeWebVersion(projectId:string,revision:number,raw:string,lines:number[]){
+ const result=await invoke<unknown>('workspace_save_web_version',{projectId,revision,raw,lines});
+ if(result===null)return null;
+ const row=parseWebVersion(result);
+ if(row.revision!==revision)throw new LocalFailure('INVALID','La versión Web guardada no coincide con la revisión elegida.');
+ return row;
+}
+export async function recoverNativeWebVersion(projectId:string,version:WebVersion){
+ const result=await invoke<unknown>('workspace_recover_web_version',{projectId,revision:version.revision,commit:version.commit});
+ if(result===null)return null;
+ if(result!==`web-recuperada-r${version.revision}.html`)
+  throw new LocalFailure('INVALID','No pude verificar el nombre de la copia.');
+ return result;
+}
