@@ -35,4 +35,13 @@ PRUEBA OPCIONAL: LISTA WEB SIN CONEXION
   puedes marcar las casillas aun sin conexion. No publica nada y no
   es una aplicacion que implemente los requisitos.
 
+PRUEBA OPCIONAL: PUNTO DE CONTROL GIT
+
+- Con un proyecto ficticio, abre Carpeta del codigo y prepara su carpeta
+  en un disco local NTFS con permiso de escritura (no exFAT ni FAT32).
+- Crea el punto de control de referencia y anota el identificador visible.
+- Cierra y reabre la app. Verifica que muestre el mismo identificador.
+- Recupera el HTML como copia. En codigo, verifica el archivo
+  referencia-recuperada.html. Un segundo intento no debe reemplazarlo.
+
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.

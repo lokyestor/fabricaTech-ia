@@ -136,3 +136,10 @@ HTML requiere confirmación nativa. La recuperación verifica el objeto y
 publica `codigo/referencia-recuperada.html` como copia nueva sin abrirla
 ni reemplazar otra. No hay historial de commits sucesivos, código generado
 según los requisitos ni restauración de un producto completo.
+
+
+Antes de crear archivos Git, el guardado comprueba en esa misma carpeta
+que puede publicar un archivo sin reemplazar otro. La prueba usa archivos
+temporales sin datos del proyecto y los retira al terminar. Si falla,
+no empieza el repositorio. En Windows, usar un disco local NTFS con
+permiso de escritura; exFAT y FAT32 no permiten enlaces duros.

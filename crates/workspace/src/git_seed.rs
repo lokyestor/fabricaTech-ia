@@ -72,7 +72,45 @@ fn zipped(bytes: &[u8]) -> Result<Vec<u8>, WorkspaceError> {
     encoder.finish().map_err(Into::into)
 }
 
+fn prove_publication(
+    source: &Path,
+    link: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), WorkspaceError> {
+    let name = format!(".fabricatech-preflight-{}", uuid::Uuid::new_v4());
+    let scratch = dir(source, &name, true).map_err(|_| WorkspaceError::CheckpointStorage)?;
+    let from = scratch.join("origen");
+    let to = scratch.join("destino");
+    let result = (|| -> Result<(), WorkspaceError> {
+        file(&scratch, "origen", b"FT", true)?;
+        link(&from, &to)?;
+        file(&scratch, "destino", b"FT", false)?;
+        Ok(())
+    })();
+    // The exclusively created probe contains no project content. Do not
+    // recursively remove anything, even if a different process modified it.
+    if dir(source, &name, false).is_err() {
+        return Err(WorkspaceError::CheckpointStorage);
+    }
+    for path in [to, from] {
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(WorkspaceError::CheckpointStorage),
+        }
+    }
+    fs::remove_dir(scratch).map_err(|_| WorkspaceError::CheckpointStorage)?;
+    result.map_err(|_| WorkspaceError::CheckpointStorage)
+}
+
 fn checkpoint(check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>, allow_create: bool) -> Result<Option<String>, WorkspaceError> {
+    checkpoint_with(check_source, allow_create, |source| prove_publication(source, |from, to| fs::hard_link(from, to)))
+}
+
+fn checkpoint_with(
+    check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>,
+    allow_create: bool,
+    preflight: impl FnOnce(&Path) -> Result<(), WorkspaceError>,
+) -> Result<Option<String>, WorkspaceError> {
     let source = check_source()?;
     let create = match fs::symlink_metadata(source.join(REPO)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -85,6 +123,12 @@ fn checkpoint(check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>, allow
         Ok(_) => false, // Existing directories are only ever read and checked.
         Err(e) => return Err(e.into()),
     };
+    if create {
+        preflight(&source)?;
+        if check_source()? != source {
+            return Err(WorkspaceError::WorktreeUnavailable);
+        }
+    }
     let (blob_id, blob_raw, blob) = object("blob", INDEX);
     let mut entry = b"100644 index.html\0".to_vec();
     entry.extend_from_slice(&blob_raw);
@@ -163,6 +207,21 @@ pub(super) fn recover(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_publication_leaves_no_repo_and_allows_a_retry() {
+        let temp = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&temp).unwrap();
+        let root = temp.canonicalize().unwrap();
+        let check = || Ok(root.clone());
+        let failed = checkpoint_with(&check, true, |path| {
+            prove_publication(path, |_, _| Err(std::io::ErrorKind::Unsupported.into()))
+        });
+        assert!(matches!(failed, Err(WorkspaceError::CheckpointStorage)));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        assert!(seed(&check).is_ok());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn creates_a_real_commit_and_preserves_the_reference_on_repeat() {
