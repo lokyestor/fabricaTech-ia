@@ -44,4 +44,21 @@ PRUEBA OPCIONAL: PUNTO DE CONTROL GIT
 - Recupera el HTML como copia. En codigo, verifica el archivo
   referencia-recuperada.html. Un segundo intento no debe reemplazarlo.
 
+PRUEBA: GUARDAR Y RECUPERAR DOS VERSIONES DE LA LISTA WEB
+
+- Usa un proyecto Web ficticio y una carpeta de codigo en un disco local
+  NTFS. Confirma un requisito, por ejemplo: Mostrar catalogo.
+- En Carpeta del codigo > Versiones de la lista Web, prepara la version,
+  revisa el contenido y confirma en la app y en el dialogo de Windows.
+  Anota el numero y el identificador que aparecen en el historial.
+- Cambia ese requisito a Mostrar ofertas, guarda y vuelve a confirmar
+  los requisitos. Repite el guardado de la lista para la nueva revision.
+- Cierra y reabre FabricaTech con el mismo perfil. Debe mostrar ambas
+  versiones y marcar la segunda como Ultima guardada.
+- Recupera la primera como copia. Abre en tu navegador el archivo
+  web-recuperada-r<N>.html que quedo en codigo (N es el numero anotado).
+  Debe decir Mostrar catalogo y dejar la segunda como Ultima guardada.
+  Si recuperas otra vez la primera, no debe reemplazar la copia.
+- Este historial guarda listas de revision, no una aplicacion terminada.
+
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.

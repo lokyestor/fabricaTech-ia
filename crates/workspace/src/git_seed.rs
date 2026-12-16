@@ -104,32 +104,41 @@ fn prove_publication(
     result.map_err(|_| WorkspaceError::CheckpointStorage)
 }
 
-fn checkpoint(check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>, allow_create: bool) -> Result<Option<String>, WorkspaceError> {
-    checkpoint_with(check_source, allow_create, |source| prove_publication(source, |from, to| fs::hard_link(from, to)))
+fn check_seed_destination(source: &Path, project_id: &str) -> Result<(), WorkspaceError> {
+    for entry in fs::read_dir(source)? {
+        // Coexist only with a verified list history for this project. A directory
+        // named like our history is not sufficient proof that we own it.
+        if entry?.file_name() != history::REPO
+            || !history::list(&|| Ok(source.to_path_buf()), project_id)
+                .is_ok_and(|versions| !versions.is_empty())
+        {
+            return Err(WorkspaceError::CheckpointConflict);
+        }
+    }
+    Ok(())
 }
 
 fn checkpoint_with(
     check_source: &impl Fn() -> Result<PathBuf, WorkspaceError>,
-    allow_create: bool,
+    seed_project: Option<&str>,
     preflight: impl FnOnce(&Path) -> Result<(), WorkspaceError>,
 ) -> Result<Option<String>, WorkspaceError> {
     let source = check_source()?;
     let create = match fs::symlink_metadata(source.join(REPO)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if !allow_create { return Ok(None); }
-            if fs::read_dir(&source)?.next().is_some() {
-                return Err(WorkspaceError::CheckpointConflict);
-            }
+            let Some(project_id) = seed_project else { return Ok(None); };
+            check_seed_destination(&source, project_id)?;
             true
         }
         Ok(_) => false, // Existing directories are only ever read and checked.
         Err(e) => return Err(e.into()),
     };
-    if create {
+    if let (true, Some(project_id)) = (create, seed_project) {
         preflight(&source)?;
         if check_source()? != source {
             return Err(WorkspaceError::WorktreeUnavailable);
         }
+        check_seed_destination(&source, project_id)?;
     }
     let (blob_id, blob_raw, blob) = object("blob", INDEX);
     let mut entry = b"100644 index.html\0".to_vec();
@@ -168,12 +177,14 @@ fn checkpoint_with(
     Ok(Some(commit_id))
 }
 
-pub(super) fn seed(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<String, WorkspaceError> {
-    checkpoint(check, true)?.ok_or(WorkspaceError::CheckpointConflict)
+pub(super) fn seed(check: &impl Fn() -> Result<PathBuf, WorkspaceError>, project_id: &str) -> Result<String, WorkspaceError> {
+    checkpoint_with(check, Some(project_id), |source| {
+        prove_publication(source, |from, to| fs::hard_link(from, to))
+    })?.ok_or(WorkspaceError::CheckpointConflict)
 }
 
 pub(super) fn inspect(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<Option<String>, WorkspaceError> {
-    checkpoint(check, false)
+    checkpoint_with(check, None, |_| Ok(()))
 }
 
 pub(super) fn recover(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<(), WorkspaceError> {
@@ -216,12 +227,12 @@ mod tests {
         fs::create_dir(&temp).unwrap();
         let root = temp.canonicalize().unwrap();
         let check = || Ok(root.clone());
-        let failed = checkpoint_with(&check, true, |path| {
+        let failed = checkpoint_with(&check, Some("test-project"), |path| {
             prove_publication(path, |_, _| Err(std::io::ErrorKind::Unsupported.into()))
         });
         assert!(matches!(failed, Err(WorkspaceError::CheckpointStorage)));
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
-        assert!(seed(&check).is_ok());
+        assert!(seed(&check, "test-project").is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -233,9 +244,9 @@ mod tests {
         assert_eq!(inspect(&|| Ok(root.clone())).unwrap(), None);
         assert!(!root.join(REPO).exists());
         assert!(recover(&|| Ok(root.clone())).is_err());
-        let id = seed(&|| Ok(root.clone())).unwrap();
+        let id = seed(&|| Ok(root.clone()), "test-project").unwrap();
         assert_eq!(id.len(), 64);
-        assert_eq!(seed(&|| Ok(root.clone())).unwrap(), id);
+        assert_eq!(seed(&|| Ok(root.clone()), "test-project").unwrap(), id);
         // Dev test only. Production never launches Git.
         if std::process::Command::new("git").arg("--version").output().is_ok() {
             let run = |args: &[&str]| {
@@ -257,7 +268,7 @@ mod tests {
         assert!(recover(&|| Ok(root.clone())).is_err());
         assert_eq!(fs::read(root.join(COPY)).unwrap(), b"user changes");
         fs::write(root.join(REPO).join("refs/heads/referencia"), b"foreign\n").unwrap();
-        assert!(seed(&|| Ok(root.clone())).is_err());
+        assert!(seed(&|| Ok(root.clone()), "test-project").is_err());
         assert_eq!(fs::read(root.join(REPO).join("refs/heads/referencia")).unwrap(), b"foreign\n");
         fs::remove_dir_all(temp).unwrap();
     }
@@ -270,7 +281,7 @@ mod tests {
         let root = temp.canonicalize().unwrap();
         fs::create_dir(root.join("elsewhere")).unwrap();
         std::os::unix::fs::symlink(root.join("elsewhere"), root.join(REPO)).unwrap();
-        assert!(matches!(seed(&|| Ok(root.clone())), Err(WorkspaceError::CheckpointConflict)));
+        assert!(matches!(seed(&|| Ok(root.clone()), "test-project"), Err(WorkspaceError::CheckpointConflict)));
         assert_eq!(fs::read_dir(root.join("elsewhere")).unwrap().count(), 0);
         fs::remove_dir_all(temp).unwrap();
     }
@@ -281,10 +292,10 @@ mod tests {
         fs::create_dir(&temp).unwrap();
         let root = temp.canonicalize().unwrap();
         fs::write(root.join("own.txt"), b"user").unwrap();
-        assert!(seed(&|| Ok(root.clone())).is_err());
+        assert!(seed(&|| Ok(root.clone()), "test-project").is_err());
         assert!(!root.join(REPO).exists());
         fs::create_dir(root.join(REPO)).unwrap();
-        assert!(seed(&|| Ok(root.clone())).is_err());
+        assert!(seed(&|| Ok(root.clone()), "test-project").is_err());
         assert_eq!(fs::read_dir(root.join(REPO)).unwrap().count(), 0);
         assert_eq!(fs::read(root.join("own.txt")).unwrap(), b"user");
         fs::remove_dir_all(temp).unwrap();

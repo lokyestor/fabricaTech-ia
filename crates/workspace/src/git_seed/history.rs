@@ -7,7 +7,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{fs, io::{self, Read}, path::{Path, PathBuf}};
 
-const REPO: &str = "versiones-web.git";
+pub(super) const REPO: &str = "versiones-web.git";
 const LIMIT: usize = 24;
 const WRITE_GUARD: &str = ".ft-versiones-en-curso";
 const MAX_ENCODED: usize = 256 * 1024;

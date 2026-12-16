@@ -179,7 +179,7 @@ fn checked_code_source(data: &Path, id: &str) -> Result<PathBuf, WorkspaceError>
 
 /// Fixed offline reference operations; never accept a path or source from the frontend.
 pub fn seed_code_checkpoint(data: &Path, id: &str) -> Result<String, WorkspaceError> {
-    super::git_seed::seed(&|| checked_code_source(data, id))
+    super::git_seed::seed(&|| checked_code_source(data, id), id)
 }
 
 pub fn inspect_code_checkpoint(data: &Path, id: &str) -> Result<Option<String>, WorkspaceError> {
@@ -314,6 +314,78 @@ mod code_tests {
         fs::write(second.join(CODE_MARKER), "{}").unwrap();
         assert!(matches!(seed_code_checkpoint(&data,B),Err(WorkspaceError::WorktreeUnavailable)));
         assert_eq!(fs::read_dir(second.join("codigo")).unwrap().count(),0);
+    }
+
+    fn web_snapshot(id: &str, revision: u64, requirements: &str) -> String {
+        use crate::{Brief, Envelope, Payload, KIND};
+        use sha2::{Digest, Sha256};
+        let payload = Payload {
+            schema: 1,
+            source_id: id.into(),
+            source_revision: revision,
+            saved_at: "2026-12-16T17:00:00.000Z".into(),
+            brief: Brief {
+                name: "Catálogo ficticio".into(),
+                idea: "Uso solo local".into(),
+                audience: "Prueba".into(),
+                platform: "Web".into(),
+                requirements: requirements.into(),
+                requirements_origin: None,
+            },
+        };
+        let sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&payload).unwrap()));
+        serde_json::to_string(&Envelope { kind: KIND.into(), payload, sha256 }).unwrap()
+    }
+
+    #[test]
+    fn reopens_linked_history_and_recovers_an_older_revision_without_overwriting() {
+        use sha2::{Digest, Sha256};
+        let dir = Scratch::new();
+        let data = dir.0.join("data");
+        let source = dir.0.join(worktree_name(A)).join("codigo");
+        create_code_folder(&data, &dir.0, A).unwrap();
+        let first = save_web_version(&data, A, 1, &web_snapshot(A, 1, "Mostrar catálogo"), &[1]).unwrap();
+        let second = save_web_version(&data, A, 2, &web_snapshot(A, 2, "Mostrar ofertas"), &[1]).unwrap();
+        // All following calls resolve the saved link and reopen history from disk.
+        assert_eq!(list_web_versions(&data, A).unwrap(), vec![first.clone(), second.clone()]);
+        let manual = source.join("notas-personales.txt");
+        fs::write(&manual, "no tocar").unwrap();
+        assert!(matches!(seed_code_checkpoint(&data, A), Err(WorkspaceError::CheckpointConflict)));
+        assert_eq!(fs::read_to_string(&manual).unwrap(), "no tocar");
+        fs::remove_file(manual).unwrap();
+        let fixed = seed_code_checkpoint(&data, A).unwrap();
+        assert_eq!(inspect_code_checkpoint(&data, A).unwrap(), Some(fixed));
+        assert!(recover_web_version(&data, A, 1, &second.commit).is_err());
+        assert!(!source.join("web-recuperada-r1.html").exists());
+        let name = recover_web_version(&data, A, 1, &first.commit).unwrap();
+        assert_eq!(name, "web-recuperada-r1.html");
+        let path = source.join(name);
+        let old = fs::read(&path).unwrap();
+        assert_eq!(format!("{:x}", Sha256::digest(&old)), first.html_sha256);
+        assert!(String::from_utf8(old.clone()).unwrap().contains("Mostrar catálogo"));
+        assert!(recover_web_version(&data, A, 1, &first.commit).is_err());
+        assert_eq!(fs::read(path).unwrap(), old);
+        assert_eq!(list_web_versions(&data, A).unwrap(), vec![first, second.clone()]);
+        let latest = recover_web_version(&data, A, 2, &second.commit).unwrap();
+        let bytes = fs::read(source.join(latest)).unwrap();
+        assert_eq!(format!("{:x}", Sha256::digest(&bytes)), second.html_sha256);
+        assert!(String::from_utf8(bytes).unwrap().contains("Mostrar ofertas"));
+    }
+
+    #[test]
+    fn does_not_seed_beside_a_history_for_a_different_project() {
+        let dir = Scratch::new();
+        let data = dir.0.join("data");
+        let source_a = dir.0.join(worktree_name(A)).join("codigo");
+        let source_b = dir.0.join(worktree_name(B)).join("codigo");
+        create_code_folder(&data, &dir.0, A).unwrap();
+        create_code_folder(&data, &dir.0, B).unwrap();
+        let first = save_web_version(&data, A, 1, &web_snapshot(A, 1, "Mostrar catálogo"), &[1]).unwrap();
+        fs::rename(source_a.join("versiones-web.git"), source_b.join("versiones-web.git")).unwrap();
+        assert!(matches!(seed_code_checkpoint(&data, B), Err(WorkspaceError::CheckpointConflict)));
+        assert!(!source_b.join("referencia.git").exists());
+        fs::rename(source_b.join("versiones-web.git"), source_a.join("versiones-web.git")).unwrap();
+        assert_eq!(list_web_versions(&data, A).unwrap(), vec![first]);
     }
 
     #[test]
