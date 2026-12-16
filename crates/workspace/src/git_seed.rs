@@ -13,6 +13,8 @@ const CONFIG: &[u8] =
     b"[core]\n\trepositoryformatversion = 1\n\tbare = true\n[extensions]\n\tobjectformat = sha256\n";
 const HEAD: &[u8] = b"ref: refs/heads/referencia\n";
 const INDEX: &[u8] = b"<!doctype html>\n<html lang=\"es\">\n<meta charset=\"utf-8\">\n<title>Referencia F\xc3\xa1bricaTech</title>\n<main><h1>Referencia local</h1><p>Este archivo es una base de prueba, no el producto generado.</p></main>\n</html>\n";
+pub(crate) mod history;
+
 const REPO: &str = "referencia.git";
 pub(super) const COPY: &str = "referencia-recuperada.html";
 

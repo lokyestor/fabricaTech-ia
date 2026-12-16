@@ -190,6 +190,21 @@ pub fn recover_code_checkpoint(data: &Path, id: &str) -> Result<(), WorkspaceErr
     super::git_seed::recover(&|| checked_code_source(data, id))
 }
 
+pub use super::git_seed::history::Version as WebVersion;
+
+pub fn list_web_versions(data: &Path, id: &str) -> Result<Vec<WebVersion>, WorkspaceError> {
+    super::git_seed::history::list(&|| checked_code_source(data,id),id)
+}
+
+pub fn save_web_version(data: &Path, id: &str, revision: u64, snapshot: &str, lines: &[usize]) -> Result<WebVersion, WorkspaceError> {
+    let artifact = super::web_revision::from_confirmed_snapshot(id,revision,snapshot,lines)?;
+    super::git_seed::history::append(&|| checked_code_source(data,id),&artifact)
+}
+
+pub fn recover_web_version(data: &Path, id: &str, revision: u64, commit: &str) -> Result<String, WorkspaceError> {
+    super::git_seed::history::recover(&|| checked_code_source(data,id),id,revision,commit)
+}
+
 // selected_parent must come from the native chooser after explicit approval.
 pub fn create_code_folder(data:&Path,selected_parent:&Path,id:&str)->Result<(),WorkspaceError>{
     if !valid_project_id(id){return Err(WorkspaceError::Invalid);}

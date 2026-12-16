@@ -153,4 +153,13 @@ El texto se escapa, no se aceptan fragmentos HTML, el documento no pide
 red y la receta canónica permite reconstruir los mismos bytes después.
 No lleva la idea, el público, el nombre del archivo importado ni el texto
 de políticas. La huella comprueba integridad, no sustituye consentimiento.
-Todavía no se escribe en Git ni se expone una acción de escritorio.
+El núcleo guarda hasta 24 revisiones de esta lista en `codigo/versiones-web.git`,
+separado del repositorio del ejemplo fijo. Cada revisión tiene una referencia
+inmutable `refs/heads/r<16 dígitos>` y un commit enlazado al anterior. HEAD
+apunta a la primera revisión; FábricaTech consulta las referencias verificadas
+en orden para encontrar la más reciente. Un mismo guardado se puede reintentar
+sin duplicarlo; una revisión anterior o divergente no se agrega. La recuperación
+coteja hashes, cadena, proyecto y receta; crea `web-recuperada-r<N>.html` sin
+sobrescribir el original ni una copia previa. El guardado prueba el disco antes
+de iniciar el repositorio. Una interrupción puede dejar un guardado bloqueado
+que no se repara automáticamente. Todavía falta la acción de escritorio.
