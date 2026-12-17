@@ -1263,7 +1263,8 @@ test('compara una copia por sus definiciones, aunque el número de revisión coi
     compares.push(args);
     if(compares.length===2)return null;
     if(compares.length===3)throw 'La copia no pasó la comprobación de integridad.';
-    return {matches:compares.length===1,linkedRevision:5,copyRevision:5,linkedRevisions:2,copyRevisions:2};
+    return {matches:compares.length===1,linkedRevision:5,copyRevision:5,linkedRevisions:2,copyRevisions:2,
+     catalogStatus:compares.length===1?'different':'unverified'};
    }
   }});
  });
@@ -1277,6 +1278,7 @@ test('compara una copia por sus definiciones, aunque el número de revisión coi
  await expect(status).toHaveCount(0);
  await choose.click();
  await expect(status).toContainText('Las definiciones de la copia coinciden.');
+ await expect(status).toContainText('Los respaldos de catálogo no coinciden.');
  await choose.click();
  await expect(choose).toBeEnabled();
  await expect(status).toHaveCount(0);
@@ -1284,6 +1286,7 @@ test('compara una copia por sus definiciones, aunque el número de revisión coi
  await expect(dialog.getByRole('alert')).toContainText('comprobación de integridad');
  await choose.click();
  await expect(status).toContainText('Las definiciones de la copia no coinciden.');
+ await expect(status).toContainText('No se pudieron comprobar todos los respaldos de catálogo.');
  await expect(status.getByText(/Última revisión: 5/)).toHaveCount(2);
  const compares=await page.evaluate(()=>(window as unknown as {definitionComparisons:Record<string,unknown>[]}).definitionComparisons);
  expect(compares).toHaveLength(4);

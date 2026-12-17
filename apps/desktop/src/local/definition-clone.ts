@@ -33,16 +33,18 @@ export type DefinitionCopyComparison={
  copyRevision:number;
  linkedRevisions:number;
  copyRevisions:number;
+ catalogStatus:'absent'|'identical'|'different'|'unverified';
 };
 
 export function parseDefinitionCopyComparison(value:unknown):DefinitionCopyComparison|null{
  if(value===null)return null;
  const invalid=()=>new LocalFailure('INVALID','No se pudo verificar la comparación de las definiciones.');
  if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();
- const {matches,linkedRevision,copyRevision,linkedRevisions,copyRevisions}=value as Record<string,unknown>;
- if(Object.keys(value).length!==5||typeof matches!=='boolean'||
+ const {matches,linkedRevision,copyRevision,linkedRevisions,copyRevisions,catalogStatus}=value as Record<string,unknown>;
+ if(Object.keys(value).length!==6||typeof matches!=='boolean'||
+    (catalogStatus!=='absent'&&catalogStatus!=='identical'&&catalogStatus!=='different'&&catalogStatus!=='unverified')||
     !integer(linkedRevisions,1,256)||!integer(copyRevisions,1,256)||
     !integer(linkedRevision,linkedRevisions)||!integer(copyRevision,copyRevisions)||
     (matches&&(linkedRevision!==copyRevision||linkedRevisions!==copyRevisions)))throw invalid();
- return {matches,linkedRevision,copyRevision,linkedRevisions,copyRevisions};
+ return {matches,linkedRevision,copyRevision,linkedRevisions,copyRevisions,catalogStatus};
 }

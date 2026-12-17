@@ -19,11 +19,11 @@ test('rechaza resúmenes inconsistentes, rutas y huellas inválidas',()=>{
 });
 
 test('la comparación valida solo datos mínimos y admite divergencia con la misma revisión',()=>{
- const summary={matches:false,linkedRevision:5,copyRevision:5,linkedRevisions:2,copyRevisions:2};
+ const summary={matches:false,linkedRevision:5,copyRevision:5,linkedRevisions:2,copyRevisions:2,catalogStatus:'different'};
  assert.deepEqual(parseDefinitionCopyComparison(summary),summary);
  assert.equal(parseDefinitionCopyComparison(null),null);
  for(const change of [{matches:true,copyRevision:4},{matches:true,copyRevisions:1},
-  {linkedRevision:1},{copyRevisions:257},{root:'/ruta-no-permitida'},{matches:'true'}]){
+  {linkedRevision:1},{copyRevisions:257},{root:'/ruta-no-permitida'},{matches:'true'},{catalogStatus:'ok'}]){
   assert.throws(()=>parseDefinitionCopyComparison({...summary,...change}),/verificar la comparación/);
  }
 });

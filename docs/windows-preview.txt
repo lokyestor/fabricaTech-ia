@@ -150,3 +150,6 @@ Copia de las definiciones:
   carpeta. Debe indicar coincidencia. Guarda una revisión posterior en
   la carpeta vinculada y repite: debe avisar que la copia no coincide,
   sin escribir en ninguna carpeta ni cambiar el vínculo.
+- Verifica también el apartado de respaldos del catálogo. Si el original
+  tiene respaldos de catálogo y la copia de definiciones no, debe
+  distinguir esa diferencia aunque las definiciones sí coincidan.

@@ -209,7 +209,42 @@ pub fn read_catalog_mirror(
     }
     let root = checked_root(selected_root)?;
     let folder = linked(&root, project_id, 1)?;
-    let path = directory(&folder)?.join(name(count));
+    let (raw, revision, _) = read_verified_slot(&directory(&folder)?, project_id, count)?;
+    linked(&root, project_id, revision)?;
+    Ok(raw)
+}
+
+/// Inventory the files a folder change would stop exposing through the old link.
+/// Never returns names, products, paths or receipts to the caller.
+pub(super) fn inventory_catalog_mirrors(
+    root: &Path, project_id: &str, latest_definition: u64,
+) -> Result<Vec<(usize, String)>, WorkspaceError> {
+    let folder = canonical_child(root)?;
+    check_manifest(&folder.join(MANIFEST_NAME), project_id)?;
+    match fs::symlink_metadata(folder.join(DIRECTORY)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.into()),
+        Ok(_) => {}
+    }
+    let dir = directory(&folder)?;
+    let mut slots = Vec::new();
+    for (index, entry) in fs::read_dir(&dir)?.enumerate() {
+        if index >= MAX_VERSIONS { return Err(WorkspaceError::HistoryLimit); }
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let count = (1..=MAX_VERSIONS).find(|count| file_name == std::ffi::OsStr::new(&name(*count)))
+            .ok_or(WorkspaceError::Invalid)?;
+        let (_, revision, hash) = read_verified_slot(&dir, project_id, count)?;
+        if revision > latest_definition { return Err(WorkspaceError::HistoryConflict); }
+        slots.push((count, hash));
+    }
+    if directory(&folder)? != dir { return Err(WorkspaceError::Destination); }
+    slots.sort_unstable();
+    Ok(slots)
+}
+
+fn read_verified_slot(dir: &Path, project_id: &str, count: usize) -> Result<(String, u64, String), WorkspaceError> {
+    let path = dir.join(name(count));
     let meta = fs::symlink_metadata(&path)?;
     if redirected(&meta) || !meta.is_file() {
         return Err(WorkspaceError::Destination);
@@ -223,12 +258,11 @@ pub fn read_catalog_mirror(
         return Err(WorkspaceError::TooLarge);
     }
     let raw = String::from_utf8(bytes).map_err(|_| WorkspaceError::Invalid)?;
-    let (actual_count, revision, _) = inspect(&raw, project_id)?;
+    let (actual_count, revision, hash) = inspect(&raw, project_id)?;
     if actual_count != count {
         return Err(WorkspaceError::Integrity);
     }
-    linked(&root, project_id, revision)?;
-    Ok(raw)
+    Ok((raw, revision, hash))
 }
 
 /// Inspect the fixed slots, returning only the copy with the most versions.

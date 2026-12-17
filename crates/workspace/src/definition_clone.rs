@@ -98,7 +98,7 @@ pub(super) fn save_after_approval(
 }
 
 /// A read-only comparison of two definition histories. This is not permission
-/// to change the active link: catalog history and code are not compared.
+/// to change the active link: only definitions and on-disk catalog backups are checked.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DefinitionCopyComparison {
@@ -107,6 +107,16 @@ pub struct DefinitionCopyComparison {
     pub copy_revision: u64,
     pub linked_revisions: usize,
     pub copy_revisions: usize,
+    pub catalog_status: CatalogCopyStatus,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CatalogCopyStatus {
+    Absent,
+    Identical,
+    Different,
+    Unverified,
 }
 
 const PENDING_PUBLICATION: &str = ".fabricatech-publicacion-pendiente";
@@ -133,6 +143,19 @@ pub(super) fn compare_saved(
     let read = |root: &Path| inventory(root, id, u64::MAX, |_, _| {});
     let original = read(&source)?;
     let candidate = read(&copy)?;
+    let read_catalogs = || {
+        let original_catalog = crate::catalog_mirror::inventory_catalog_mirrors(&source, id, original.latest_revision).ok()?;
+        let copied_catalog = crate::catalog_mirror::inventory_catalog_mirrors(&copy, id, candidate.latest_revision).ok()?;
+        Some((original_catalog, copied_catalog))
+    };
+    let catalogs = read_catalogs();
+    let stable_catalogs = catalogs.filter(|first| read_catalogs().as_ref() == Some(first));
+    let catalog_status = match stable_catalogs {
+        Some((a, b)) if a.is_empty() && b.is_empty() => CatalogCopyStatus::Absent,
+        Some((a, b)) if a == b => CatalogCopyStatus::Identical,
+        Some(_) => CatalogCopyStatus::Different,
+        None => CatalogCopyStatus::Unverified,
+    };
     if read(&source)? != original || read(&copy)? != candidate
         || folder_links::linked_catalog_root(data, id)?.as_ref() != Some(&source)
         || selected_copy_root(data, &source, selected)? != copy
@@ -145,6 +168,7 @@ pub(super) fn compare_saved(
         copy_revision: candidate.latest_revision,
         linked_revisions: original.revision_count,
         copy_revisions: candidate.revision_count,
+        catalog_status,
     })
 }
 
@@ -479,6 +503,7 @@ mod tests {
         publish(&c.data, stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap()).unwrap();
         assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap(), DefinitionCopyComparison {
             matches: true, linked_revision: 4, copy_revision: 4, linked_revisions: 1, copy_revisions: 1,
+            catalog_status: CatalogCopyStatus::Absent,
         });
         let mut next = validate(RAW).unwrap();
         next.payload.source_revision = 5;
@@ -487,6 +512,7 @@ mod tests {
         save(&c.data, ID, &new_raw).unwrap();
         assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap(), DefinitionCopyComparison {
             matches: false, linked_revision: 5, copy_revision: 4, linked_revisions: 2, copy_revisions: 1,
+            catalog_status: CatalogCopyStatus::Absent,
         });
         next.payload.brief.name.push_str(" alternativo");
         next.sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&next.payload).unwrap()));
@@ -494,9 +520,42 @@ mod tests {
         crate::save_linked_revision(&c.dest, &divergent).unwrap();
         assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap(), DefinitionCopyComparison {
             matches: false, linked_revision: 5, copy_revision: 5, linked_revisions: 2, copy_revisions: 2,
+            catalog_status: CatalogCopyStatus::Absent,
         });
         assert_eq!(crate::open_project_folder(&c.source).unwrap().latest_raw, new_raw);
         assert_eq!(crate::open_project_folder(&c.dest).unwrap().latest_raw, divergent);
+        assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&c.source).unwrap()));
+    }
+
+    #[test]
+    fn comparison_checks_all_catalog_backups_separately_without_opening_unrelated_files() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        publish(&c.data, stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap()).unwrap();
+        let small = include_str!("../../../tests/fixtures/catalog-mirror-1.json");
+        let large = include_str!("../../../tests/fixtures/catalog-mirror-2.json");
+        crate::catalog_mirror::save_catalog_mirror(&c.source, ID, small).unwrap();
+        crate::catalog_mirror::save_catalog_mirror(&c.source, ID, large).unwrap();
+        let a = compare_saved(&c.data, ID, &c.dest).unwrap();
+        assert!(a.matches);
+        assert_eq!(a.catalog_status, CatalogCopyStatus::Different);
+        assert!(!c.dest.join(".assembler/respaldos-catalogo").exists());
+        crate::catalog_mirror::save_catalog_mirror(&c.dest, ID, large).unwrap();
+        assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap().catalog_status, CatalogCopyStatus::Different);
+        crate::catalog_mirror::save_catalog_mirror(&c.dest, ID, small).unwrap();
+        assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap().catalog_status, CatalogCopyStatus::Identical);
+        let older = c.dest.join(".assembler/respaldos-catalogo/historial-01.json");
+        fs::write(&older, "inválido").unwrap();
+        let bad = compare_saved(&c.data, ID, &c.dest).unwrap();
+        assert!(bad.matches);
+        assert_eq!(bad.catalog_status, CatalogCopyStatus::Unverified);
+        assert_eq!(fs::read_to_string(&older).unwrap(), "inválido");
+        fs::remove_file(&older).unwrap();
+        crate::catalog_mirror::save_catalog_mirror(&c.dest, ID, small).unwrap();
+        let extra = c.dest.join(".assembler/respaldos-catalogo/no-es-un-respaldo.txt");
+        fs::create_dir(&extra).unwrap();
+        assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap().catalog_status, CatalogCopyStatus::Unverified);
+        assert!(extra.is_dir());
         assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&c.source).unwrap()));
     }
 

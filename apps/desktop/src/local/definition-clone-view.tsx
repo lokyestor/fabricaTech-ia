@@ -62,6 +62,13 @@ export function DefinitionClonePreview({projectId,disabled}:{projectId:string;di
  </>;
 }
 
+const catalogCheck:Record<DefinitionCopyComparison['catalogStatus'],string>={
+ absent:'No se encontraron respaldos de catálogo en ninguna de las dos carpetas.',
+ identical:'Los respaldos de catálogo en las dos carpetas coinciden.',
+ different:'Los respaldos de catálogo no coinciden. Una copia de las definiciones no los incluye.',
+ unverified:'No se pudieron comprobar todos los respaldos de catálogo. No uses esta copia para cambiar la carpeta vinculada.',
+};
+
 export function DefinitionCopyCheck({projectId,disabled}:{projectId:string;disabled:boolean}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
  const [result,setResult]=useState<DefinitionCopyComparison|null>(null),[error,setError]=useState('');
@@ -77,7 +84,7 @@ export function DefinitionCopyCheck({projectId,disabled}:{projectId:string;disab
   <button type="button" className="button" disabled={disabled} onClick={()=>{reset();setOpen(true);}}>Comprobar una copia guardada</button>
   {open&&<Modal title="Comparar copia con carpeta vinculada" close={()=>{if(!busy)setOpen(false);}}>
    <p>Comprueba si las definiciones de la copia son idénticas a las que guarda la carpeta vinculada. No se moverán archivos ni se cambiará el vínculo.</p>
-   <p className="muted">Esta comprobación no incluye el catálogo ni el código.</p>
+   <p className="muted">También se revisan los archivos de respaldo del catálogo que están en estas carpetas. No se revisa el historial del navegador ni el código.</p>
    <button type="button" className="button primary" disabled={busy} onClick={()=>void choose()}>{busy?'Comparando…':'Elegir copia para comparar'}</button>
    {error&&<Notice error>{error}</Notice>}
    {result&&<div className="local-copy-change" role="status">
@@ -86,6 +93,7 @@ export function DefinitionCopyCheck({projectId,disabled}:{projectId:string;disab
      <dt>Carpeta vinculada</dt><dd>{result.linkedRevisions} guardadas · Última revisión: {result.linkedRevision}</dd>
      <dt>Copia elegida</dt><dd>{result.copyRevisions} guardadas · Última revisión: {result.copyRevision}</dd>
     </dl>
+    <p><strong>Respaldos de catálogo:</strong> {catalogCheck[result.catalogStatus]}</p>
     {!result.matches&&<p>El número de revisión puede coincidir aunque el contenido o los archivos sean distintos.</p>}
    </div>}
   </Modal>}
