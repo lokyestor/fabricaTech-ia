@@ -1,6 +1,6 @@
 //! Inventory and verified temporary staging for managed copy. Only linked definition
 //! history: no catalog, code, policies, credentials, or unrelated filesystem files.
-use crate::{collect_definition_history, folder_links, redirected, WorkspaceError, MANIFEST_LIMIT};
+use crate::{collect_definition_history, folder_links, redirected, WorkspaceError, WorkspaceManifest, MANIFEST_KIND, MANIFEST_LIMIT, MANIFEST_NAME};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}};
@@ -94,14 +94,57 @@ fn inventory(
 /// own unchanged files only. It contains no active manifest and is never linked.
 #[derive(Debug)]
 pub struct StagedDefinitionClone {
-    directory: PathBuf,
-    destination: PathBuf,
-    files: BTreeMap<String, (usize, String)>,
+    owned: OwnedDirectory,
+    source: PathBuf,
+    project_id: String,
     plan: DefinitionClonePlan,
 }
 
 impl StagedDefinitionClone {
     pub fn plan(&self) -> &DefinitionClonePlan { &self.plan }
+
+    fn verify_source(&self, data: &Path) -> Result<(), WorkspaceError> {
+        if folder_links::linked_catalog_root(data, &self.project_id)?.as_ref() != Some(&self.source)
+            || inventory(&self.source, &self.project_id, u64::MAX, |_, _| {})?.inventory_sha256 != self.plan.inventory_sha256
+        {
+            return Err(WorkspaceError::CloneSourceChanged);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct OwnedDirectory {
+    directory: PathBuf,
+    destination: PathBuf,
+    files: BTreeMap<String, (usize, String)>,
+    committed: bool,
+}
+
+impl OwnedDirectory {
+    fn create(destination: &Path, name: &str) -> Result<Self, WorkspaceError> {
+        let directory = destination.join(name);
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&directory).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists { WorkspaceError::CloneDestination }
+            else { e.into() }
+        })?;
+        Ok(Self { directory, destination: destination.into(), files: BTreeMap::new(), committed: false })
+    }
+
+    fn write(&mut self, name: String, bytes: &[u8]) -> Result<(), WorkspaceError> {
+        if !self.safe_directory() { return Err(WorkspaceError::CloneDestination); }
+        let mut file = OpenOptions::new().write(true).create_new(true).open(self.directory.join(&name))?;
+        self.files.insert(name, (bytes.len(), format!("{:x}", Sha256::digest(bytes))));
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    }
 
     fn safe_directory(&self) -> bool {
         let path = &self.directory;
@@ -134,9 +177,9 @@ fn matches_file(path: &Path, size: usize, hash: &str) -> bool {
     result.is_ok_and(|n| n == size) && format!("{:x}", Sha256::digest(bytes)) == hash
 }
 
-impl Drop for StagedDefinitionClone {
+impl Drop for OwnedDirectory {
     fn drop(&mut self) {
-        if !self.safe_directory() { return; }
+        if self.committed || !self.safe_directory() { return; }
         // Never delete recursively, touch a redirected file, or remove unknown content.
         for (name, (size, hash)) in &self.files {
             let path = self.directory.join(name);
@@ -171,31 +214,80 @@ fn stage_with(
     {
         return Err(WorkspaceError::CloneDestination);
     }
-    let directory = destination.join(format!(".fabricatech-copia-{}", Uuid::new_v4()));
-    fs::create_dir(&directory)?;
-    let mut staged = StagedDefinitionClone { directory, destination, files: BTreeMap::new(), plan };
-    if !staged.safe_directory() { return Err(WorkspaceError::CloneDestination); }
-    for (name, bytes) in files {
-        let path = staged.directory.join(&name);
-        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-        staged.files.insert(name, (bytes.len(), format!("{:x}", Sha256::digest(&bytes))));
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-    }
-    before_verify(&staged.directory);
-    staged.verify()?;
-    if folder_links::linked_catalog_root(data, id)?.as_ref() != Some(&source)
-        || inventory(&source, id, u64::MAX, |_, _| {})?.inventory_sha256 != expected_sha256
-    {
-        return Err(WorkspaceError::CloneSourceChanged);
-    }
-    if folder_links::checked_workspace_parent(data, selected)? != staged.destination
-        || fs::read_dir(&staged.destination)?.any(|entry| entry.is_err() || entry.is_ok_and(|row| row.path() != staged.directory))
-    {
+    let owned = OwnedDirectory::create(&destination, &format!(".fabricatech-copia-{}", Uuid::new_v4()))?;
+    let mut staged = StagedDefinitionClone { owned, source, project_id: id.into(), plan };
+    for (name, bytes) in files { staged.owned.write(name, &bytes)?; }
+    before_verify(&staged.owned.directory);
+    staged.owned.verify()?;
+    staged.verify_source(data)?;
+    if folder_links::checked_workspace_parent(data, selected)? != destination {
         return Err(WorkspaceError::CloneDestination);
     }
-    staged.verify()?;
+    verify_root_contents(&destination, &[&staged.owned.directory])?;
+    staged.owned.verify()?;
     Ok(staged)
+}
+
+fn verify_root_contents(root: &Path, expected: &[&Path]) -> Result<(), WorkspaceError> {
+    let mut count = 0;
+    for entry in fs::read_dir(root)? {
+        if !expected.contains(&entry?.path().as_path()) { return Err(WorkspaceError::CloneDestination); }
+        count += 1;
+    }
+    if count != expected.len() { return Err(WorkspaceError::CloneDestination); }
+    Ok(())
+}
+
+pub(super) fn publish(data: &Path, staged: StagedDefinitionClone) -> Result<DefinitionClonePlan, WorkspaceError> {
+    publish_with(data, staged, |_| {})
+}
+
+fn publish_with(
+    data: &Path, mut staged: StagedDefinitionClone, before_mark: impl FnOnce(&Path),
+) -> Result<DefinitionClonePlan, WorkspaceError> {
+    staged.verify_source(data)?;
+    staged.owned.verify()?;
+    let destination = &staged.owned.destination;
+    if folder_links::checked_workspace_parent(data, destination)? != *destination {
+        return Err(WorkspaceError::CloneDestination);
+    }
+    verify_root_contents(destination, &[&staged.owned.directory])?;
+    let manifest = serde_json::to_vec_pretty(&WorkspaceManifest {
+        kind: MANIFEST_KIND.into(), schema: 1, project_id: staged.project_id.clone(),
+    }).map_err(|_| WorkspaceError::Invalid)?;
+
+    // The final directory is created exclusively. It is not openable until its
+    // marker is published; an error discards only the files owned by this attempt.
+    let mut output = OwnedDirectory::create(destination, ".assembler")?;
+    let guard_name = ".fabricatech-publicacion-pendiente";
+    let guard_bytes = Uuid::new_v4().to_string();
+    output.write(guard_name.into(), guard_bytes.as_bytes())?;
+    for (name, evidence) in &staged.owned.files {
+        if !output.safe_directory() || !staged.owned.safe_directory() {
+            return Err(WorkspaceError::CloneDestination);
+        }
+        fs::hard_link(staged.owned.directory.join(name), output.directory.join(name))
+            .map_err(|_| WorkspaceError::CheckpointStorage)?;
+        output.files.insert(name.clone(), evidence.clone());
+    }
+    before_mark(&output.directory);
+    output.verify()?;
+    staged.owned.verify()?;
+    staged.verify_source(data)?;
+    verify_root_contents(destination, &[&staged.owned.directory, &output.directory])?;
+
+    staged.owned.write(MANIFEST_NAME.into(), &manifest)?;
+    staged.owned.verify()?;
+    output.verify()?;
+    // This link is the commit point. It cannot replace an existing marker.
+    fs::hard_link(staged.owned.directory.join(MANIFEST_NAME), output.directory.join(MANIFEST_NAME))
+        .map_err(|_| WorkspaceError::CheckpointStorage)?;
+    output.committed = true;
+    let guard = output.directory.join(guard_name);
+    if output.safe_directory() && output.files.get(guard_name).is_some_and(|(size, sha)| matches_file(&guard, *size, sha)) {
+        let _ = fs::remove_file(guard);
+    }
+    Ok(staged.plan)
 }
 
 #[cfg(test)]
@@ -233,6 +325,62 @@ mod tests {
     }
 
     #[test]
+    fn publishes_a_reopenable_history_only_after_verification() {
+        let c = Case::new();
+        let mut next = validate(RAW).unwrap();
+        next.payload.source_revision = 5;
+        next.sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&next.payload).unwrap()));
+        let new_raw = serde_json::to_string(&next).unwrap();
+        assert_eq!(save(&c.data, ID, &new_raw).unwrap(), Some(true));
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        let staged = stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
+        let result = publish_with(&c.data, staged, |folder| {
+            assert!(!folder.join(MANIFEST_NAME).exists());
+            assert!(crate::open_project_folder(&c.dest).is_err());
+            assert!(folder.join(".fabricatech-publicacion-pendiente").is_file());
+        }).unwrap();
+        assert_eq!(result.inventory_sha256, plan.inventory_sha256);
+        let reopened = crate::open_project_folder(&c.dest).unwrap();
+        assert_eq!(reopened.latest_raw, new_raw);
+        assert_eq!(reopened.entries.iter().map(|v| v.revision).collect::<Vec<_>>(), vec![4, 5]);
+        assert_eq!(fs::read_to_string(c.dest.join(".assembler/revision-0000000000000004.json")).unwrap(), RAW);
+        assert_eq!(fs::read_dir(c.dest.join(".assembler")).unwrap().count(), 3);
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 1);
+        assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap().unwrap(), fs::canonicalize(&c.source).unwrap());
+        assert!(matches!(stage(&c.data, ID, &c.dest, &plan.inventory_sha256), Err(WorkspaceError::CloneDestination)));
+    }
+
+    #[test]
+    fn failed_publication_cleans_its_files_and_preserves_new_foreign_content() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        let staged = stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
+        assert!(matches!(publish_with(&c.data, staged, |folder| {
+            fs::write(folder.join("conservar.txt"), "ajeno").unwrap();
+        }), Err(WorkspaceError::Integrity)));
+        let folder = c.dest.join(".assembler");
+        assert!(!folder.join(MANIFEST_NAME).exists());
+        assert_eq!(fs::read_to_string(folder.join("conservar.txt")).unwrap(), "ajeno");
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn publication_checks_the_source_again_before_creating_the_manifest() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        let staged = stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
+        assert!(matches!(publish_with(&c.data, staged, |_| {
+            let mut changed = validate(RAW).unwrap();
+            changed.payload.source_revision = 5;
+            changed.sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&changed.payload).unwrap()));
+            assert_eq!(save(&c.data, ID, &serde_json::to_string(&changed).unwrap()).unwrap(), Some(true));
+        }), Err(WorkspaceError::CloneSourceChanged)));
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
+        assert!(c.source.join(".assembler/revision-0000000000000005.json").is_file());
+    }
+
+    #[test]
     fn stage_rebuilds_exact_bytes_without_publishing_or_touching_the_original() {
         let c = Case::new();
         let mut updated = validate(RAW).unwrap();
@@ -244,9 +392,9 @@ mod tests {
         let staged = folder_links::stage_linked_definition_clone(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
         assert_eq!(staged.plan().snapshot_count, 2);
         assert_eq!(staged.plan().inventory_sha256, plan.inventory_sha256);
-        assert_eq!(fs::read_to_string(staged.directory.join("revision-0000000000000004.json")).unwrap(), RAW);
-        assert_eq!(fs::read_to_string(staged.directory.join("revision-0000000000000005.json")).unwrap(), new_raw);
-        assert!(!staged.directory.join(crate::MANIFEST_NAME).exists());
+        assert_eq!(fs::read_to_string(staged.owned.directory.join("revision-0000000000000004.json")).unwrap(), RAW);
+        assert_eq!(fs::read_to_string(staged.owned.directory.join("revision-0000000000000005.json")).unwrap(), new_raw);
+        assert!(!staged.owned.directory.join(crate::MANIFEST_NAME).exists());
         assert!(!c.dest.join(".assembler").exists());
         assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap().unwrap(), fs::canonicalize(&c.source).unwrap());
         drop(staged);

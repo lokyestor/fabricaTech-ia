@@ -229,6 +229,13 @@ pub fn stage_linked_definition_clone(
     super::definition_clone::stage(data, id, destination, expected_sha256)
 }
 
+/// Commit only an already verified stage. Does not change the active link.
+pub fn publish_staged_definition_clone(
+    data: &Path, staged: StagedDefinitionClone,
+) -> Result<DefinitionClonePlan, WorkspaceError> {
+    super::definition_clone::publish(data, staged)
+}
+
 const WORKTREE_STORE: &str = "code-folders-v1";
 const CODE_MARKER: &str = "fabricatech-code-folder.json";
 
