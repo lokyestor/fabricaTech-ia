@@ -54,6 +54,7 @@ el núcleo con permisos del sistema, no la interacción con un selector nativo.
 Hay un diagnóstico independiente en el runner Windows que usa el ejecutable
 empaquetado y un perfil vacío de WebView2. Intenta abrir y cerrar dos veces el
 selector nativo desde «Abrir proyecto desde carpeta», sin elegir una carpeta.
-Si no puede observar el diálogo por accesibilidad, conserva el resultado del
-diagnóstico como no aprobado. Aun en verde, no prueba seleccionar un destino
-ni confirmar el cambio de vínculo.
+Después intenta elegir un proyecto ficticio, abrir su revisión cuatro y comprobar
+que sus archivos no cambiaron. Los hitos se registran por separado: si solo se
+observa la cancelación, no se presenta la selección como aprobada. Aun en
+verde, este diagnóstico no prueba confirmar el cambio de vínculo.
