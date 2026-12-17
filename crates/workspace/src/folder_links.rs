@@ -655,6 +655,62 @@ mod code_tests {
         assert_eq!(crate::open_project_folder(&copy).unwrap().latest_raw, RELOCATE_RAW);
     }
 
+    // Runs only in the Windows CI job on an isolated fictional NTFS fixture.
+    // No production ACL tooling: the actual application only probes its destination.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requiere cambiar los permisos de una carpeta temporal NTFS"]
+    fn windows_relink_rejects_readonly_destination() {
+        use std::process::{Command, Output};
+
+        let dir = Scratch::new();
+        let data = dir.0.join("profile");
+        let original = dir.0.join("original");
+        let copy = dir.0.join("copy");
+        fs::create_dir(&original).unwrap();
+        activate(&data, &original, A, RELOCATE_RAW).unwrap();
+        copy_definitions(&data, &copy);
+
+        let store = store_dir(&data, false).unwrap().unwrap();
+        let link = link_path(&store, A);
+        let original_record = fs::read(&link).unwrap();
+        let approved = inspect_definition_relink(&data, A, &copy).unwrap();
+        let folder = copy.join(".assembler");
+        let control = folder.join(".permission-test-control");
+        // Check that the test starts with write access, not an invalid path.
+        fs::create_dir(&control).unwrap();
+        fs::remove_dir(&control).unwrap();
+
+        let icacls = PathBuf::from(std::env::var_os("SystemRoot").expect("falta SystemRoot"))
+            .join("System32").join("icacls.exe");
+        let run = |option: &str, rule: &str| -> Output {
+            Command::new(&icacls).arg(&folder).arg(option).arg(rule).output().unwrap()
+        };
+        // WD denies adding files, AD denies adding directories. No inheritance
+        // flags: the temporary folder's children and all other folders are untouched.
+        let deny = run("/deny", "*S-1-1-0:(WD,AD)");
+        assert!(deny.status.success(), "icacls /deny: {} {}", String::from_utf8_lossy(&deny.stdout), String::from_utf8_lossy(&deny.stderr));
+        let blocked = fs::create_dir(&control);
+        if blocked.is_ok() { let _ = fs::remove_dir(&control); }
+        let relink_result = apply_definition_relink(&data, &copy, approved);
+        let after_attempt = fs::read(&link);
+
+        // Remove the test rule before making assertions or dropping the fixture.
+        let restore = run("/remove:d", "*S-1-1-0");
+        assert!(restore.status.success(), "icacls /remove:d: {} {}", String::from_utf8_lossy(&restore.stdout), String::from_utf8_lossy(&restore.stderr));
+        assert_eq!(blocked.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(relink_result, Err(WorkspaceError::RelinkStorage)));
+        assert_eq!(after_attempt.unwrap(), original_record);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+
+        let approved = inspect_definition_relink(&data, A, &copy).unwrap();
+        apply_definition_relink(&data, &copy, approved).unwrap();
+        assert_eq!(linked_catalog_root(&data, A).unwrap(), Some(fs::canonicalize(&copy).unwrap()));
+        assert_eq!(crate::open_project_folder(&original).unwrap().latest_raw, RELOCATE_RAW);
+        assert_eq!(crate::open_project_folder(&copy).unwrap().latest_raw, RELOCATE_RAW);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+    }
+
     #[test]
     fn relink_rejects_another_copy_and_even_identical_later_changes_after_confirmation() {
         let dir = Scratch::new();

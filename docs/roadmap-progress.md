@@ -44,3 +44,9 @@ La verificación de Windows incluye una prueba de arranque y reapertura:
 comprueba la huella del ejecutable del ZIP y observa la ventana principal en
 dos arranques con un perfil temporal de WebView2. No prueba el contenido de la
 ventana ni los selectores nativos.
+
+La verificación automatizada de Windows tiene una prueba aislada para el
+cambio de vínculo: en una copia ficticia de NTFS quita temporalmente el permiso
+para crear archivos y carpetas, verifica que el vínculo original se conserva,
+restaura el permiso y comprueba que el cambio a la copia funciona. Esto prueba
+el núcleo con permisos del sistema, no la interacción con un selector nativo.

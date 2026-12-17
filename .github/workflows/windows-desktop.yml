@@ -34,6 +34,16 @@ jobs:
           rustup override set 1.100.1
       - name: Probar el núcleo de respaldo
         run: cargo test --locked -p fabricatech-workspace
+      - name: Probar cambio de carpeta con permiso real denegado
+        shell: pwsh
+        run: |
+          $result = cargo test --locked -p fabricatech-workspace --lib folder_links::code_tests::windows_relink_rejects_readonly_destination -- --ignored --exact
+          $exitCode = $LASTEXITCODE
+          $result | Write-Output
+          if ($exitCode -ne 0) { exit $exitCode }
+          if (($result -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed;') {
+            throw 'No se ejecutó exactamente una prueba de permisos de Windows.'
+          }
       - name: Comprobar el host Tauri
         run: cargo check --locked -p fabricatech-desktop
       - name: Compilar escritorio Windows x64 sin instalador
