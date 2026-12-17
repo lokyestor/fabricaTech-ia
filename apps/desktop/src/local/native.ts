@@ -1,3 +1,4 @@
+import {parseDefinitionClonePreview} from './definition-clone';
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {LocalFailure,parseFolderHistory,type LocalProject} from './core';
 import {makeSnapshot,parseSnapshot} from './snapshots';
@@ -96,3 +97,8 @@ export const saveNativeCatalogMirror=(projectId:string,raw:string)=>
 
 export const readNativeCatalogMirror=(projectId:string)=>
  invoke<string|null>('workspace_read_catalog_mirror',{projectId});
+
+
+export async function previewNativeDefinitionClone(projectId:string){
+ return parseDefinitionClonePreview(await invoke<unknown>('workspace_preview_definition_clone',{projectId}));
+}

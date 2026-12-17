@@ -1,3 +1,4 @@
+import {DefinitionClonePreview} from './definition-clone-view';
 import {useEffect,useState} from 'react';
 import {Modal,Notice} from '../components';
 import {LocalFailure,type HistoryEntry,type LocalProject,type LocalState} from './core';
@@ -111,6 +112,7 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
  <div className="row">
  <button type="button" className="button" disabled={busy} onClick={()=>{setConfirm(true);setLinkError('');}}>{linked?'Cambiar carpeta de revisiones':'Activar guardado en carpeta'}</button>
  {linked&&<button type="button" className="button" disabled={busy} onClick={()=>void stop()}>Desactivar guardado en carpeta</button>}
+ {linked&&<DefinitionClonePreview key={project.id} projectId={project.id} disabled={busy}/>}
  {linked&&note?.error&&<button type="button" className="button" disabled={busy} onClick={()=>void retry()}>Reintentar copia en carpeta</button>}
  </div>
  {note&&<Notice error={note.error}>{note.text}</Notice>}

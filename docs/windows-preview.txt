@@ -131,3 +131,10 @@ Copias manuales e identificación:
 - Guarda dos copias: los dos JSON deben quedar intactos. Identifica la
   carpeta para el mismo proyecto: debe conservarlos sin activar el
   guardado automático. Otro proyecto no debe poder identificarla.
+
+Vista previa de una copia (todavía no copia archivos):
+- Vincula las revisiones de un proyecto ficticio. Pulsa Revisar destino
+  para una copia y elige una carpeta vacía distinta de la original.
+- Comprueba el número de revisiones y el espacio estimado. Cancelar,
+  elegir un destino ocupado o revisar un destino apto no debe escribir
+  archivos ni modificar el vínculo de revisiones.

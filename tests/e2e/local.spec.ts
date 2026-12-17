@@ -1152,3 +1152,50 @@ test('la recuperación directa valida la copia y pide confirmar antes de guardar
  await expect(page.getByText('Versión 2 · revisión 4 · 2 productos · Última guardada')).toBeVisible();
  expect(await reads()).toEqual([]);
 });
+
+test('la vista previa de copia revisa el destino sin guardar ni mover archivos',async({page})=>{
+ await page.addInitScript(()=>{
+  const calls:{command:string;args:Record<string,unknown>}[]=[];
+  Object.defineProperty(window,'definitionCloneCalls',{value:calls});
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    calls.push({command,args});
+    if(command==='workspace_link_status')return true;
+    if(command==='workspace_code_status')return false;
+    if(command!=='workspace_preview_definition_clone')throw Error('Comando no esperado: '+command);
+    const count=calls.filter(row=>row.command===command).length;
+    if(count===2)throw 'Elige una carpeta vacía y separada del proyecto para preparar la copia.';
+    if(count!==3)return null;
+    return {snapshotCount:3,revisionCount:2,latestRevision:4,snapshotBytes:2100,
+     requiredBytes:1054772,availableBytes:16777216,inventorySha256:'e'.repeat(64)};
+   }
+  }});
+ });
+ const calls=()=>page.evaluate(()=>(window as unknown as {definitionCloneCalls:{command:string;args:Record<string,unknown>}[]}).definitionCloneCalls);
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Proyecto ficticio para copiar');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar destino para una copia'}).click();
+ const dialog=page.getByRole('dialog',{name:'Vista previa de la copia'});
+ const select=dialog.getByRole('button',{name:'Elegir destino de la copia'});
+ const summary=dialog.getByText('Destino apto para las definiciones comprobadas.');
+ expect((await calls()).filter(c=>c.command==='workspace_preview_definition_clone')).toHaveLength(0);
+ await select.click();
+ await expect(select).toBeEnabled();
+ await expect(summary).toHaveCount(0);
+ await select.click();
+ await expect(dialog.getByRole('alert')).toContainText('carpeta vacía y separada');
+ await select.click();
+ await expect(summary).toBeVisible();
+ await expect(dialog.getByText('Última revisión guardada en carpeta')).toBeVisible();
+ await expect(dialog.getByText('No se copiará nada',{exact:false})).toBeVisible();
+ await select.click();
+ await expect(select).toBeEnabled();
+ await expect(summary).toHaveCount(0);
+ const observed=await calls();
+ expect(observed.every(c=>['workspace_link_status','workspace_code_status','workspace_preview_definition_clone'].includes(c.command))).toBe(true);
+ const previews=observed.filter(c=>c.command==='workspace_preview_definition_clone');
+ expect(previews).toHaveLength(4);
+ expect(previews.every(c=>Object.keys(c.args).join(',')==='projectId'&&c.args.projectId===previews[0].args.projectId)).toBe(true);
+});
