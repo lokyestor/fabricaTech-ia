@@ -45,15 +45,56 @@ pub(super) fn preview(
     selected: &Path,
     measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>,
 ) -> Result<DefinitionClonePlan, WorkspaceError> {
+    Ok(inspect(data, id, selected, measure)?.plan)
+}
+
+/// Native-only confirmation context. Never serialized to the renderer.
+#[derive(Debug)]
+pub struct DefinitionCloneApproval {
+    source: PathBuf,
+    destination: PathBuf,
+    project_id: String,
+    plan: DefinitionClonePlan,
+}
+
+impl DefinitionCloneApproval {
+    pub fn source(&self) -> &Path { &self.source }
+    pub fn destination(&self) -> &Path { &self.destination }
+    pub fn plan(&self) -> &DefinitionClonePlan { &self.plan }
+}
+
+fn inspect(
+    data: &Path, id: &str, selected: &Path,
+    measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>,
+) -> Result<DefinitionCloneApproval, WorkspaceError> {
     let source = folder_links::linked_catalog_root(data, id)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
-    let dest = checked_destination(data, &source, selected)?;
-    let plan = inventory(&source, id, measure(&dest)?, |_, _| {})?;
-    if folder_links::linked_catalog_root(data, id)?.as_ref() != Some(&source)
-        || checked_destination(data, &source, selected)? != dest
-    {
+    let destination = checked_destination(data, &source, selected)?;
+    let plan = inventory(&source, id, measure(&destination)?, |_, _| {})?;
+    if folder_links::linked_catalog_root(data, id)?.as_ref() != Some(&source) {
+        return Err(WorkspaceError::CloneSourceChanged);
+    }
+    if checked_destination(data, &source, selected)? != destination {
         return Err(WorkspaceError::CloneDestination);
     }
-    Ok(plan)
+    Ok(DefinitionCloneApproval { source, destination, project_id: id.into(), plan })
+}
+
+pub(super) fn inspect_for_approval(
+    data: &Path, id: &str, selected: &Path, expected_sha256: &str,
+) -> Result<DefinitionCloneApproval, WorkspaceError> {
+    let approval = inspect(data, id, selected, crate::disk_space::available_bytes)?;
+    if approval.plan.inventory_sha256 != expected_sha256 {
+        return Err(WorkspaceError::CloneSourceChanged);
+    }
+    Ok(approval)
+}
+
+pub(super) fn save_after_approval(
+    data: &Path, selected: &Path, approval: DefinitionCloneApproval,
+) -> Result<DefinitionClonePlan, WorkspaceError> {
+    let staged = stage_with(data, &approval.project_id, selected, &approval.plan.inventory_sha256,
+        Some((&approval.source, &approval.destination)), |_| {})?;
+    publish(data, staged)
 }
 
 fn inventory(
@@ -192,15 +233,20 @@ impl Drop for OwnedDirectory {
 pub(super) fn stage(
     data: &Path, id: &str, selected: &Path, expected_sha256: &str,
 ) -> Result<StagedDefinitionClone, WorkspaceError> {
-    stage_with(data, id, selected, expected_sha256, |_| {})
+    stage_with(data, id, selected, expected_sha256, None, |_| {})
 }
 
 fn stage_with(
     data: &Path, id: &str, selected: &Path, expected_sha256: &str,
+    approved_roots: Option<(&Path, &Path)>,
     before_verify: impl FnOnce(&Path),
 ) -> Result<StagedDefinitionClone, WorkspaceError> {
     let source = folder_links::linked_catalog_root(data, id)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
     let destination = checked_destination(data, &source, selected)?;
+    if let Some((approved_source, approved_destination)) = approved_roots {
+        if source != approved_source { return Err(WorkspaceError::CloneSourceChanged); }
+        if destination != approved_destination { return Err(WorkspaceError::CloneDestination); }
+    }
     let mut files = BTreeMap::new();
     let plan = inventory(&source, id, crate::disk_space::available_bytes(&destination)?, |name, bytes| {
         // The collector validates file names, per-file size and maximum count.
@@ -351,6 +397,31 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_binds_both_paths_and_the_preview_even_for_identical_history() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        assert!(matches!(inspect_for_approval(&c.data, ID, &c.dest, &"0".repeat(64)),
+            Err(WorkspaceError::CloneSourceChanged)));
+        let other_dest = c.root.join("another-destination");
+        fs::create_dir(&other_dest).unwrap();
+        let approval = inspect_for_approval(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
+        assert!(matches!(save_after_approval(&c.data, &other_dest, approval), Err(WorkspaceError::CloneDestination)));
+        let approval = inspect_for_approval(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
+        let other_source = c.root.join("another-source");
+        fs::create_dir(&other_source).unwrap();
+        activate(&c.data, &other_source, ID, RAW).unwrap();
+        assert_eq!(plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap().inventory_sha256, plan.inventory_sha256);
+        assert!(matches!(save_after_approval(&c.data, &c.dest, approval), Err(WorkspaceError::CloneSourceChanged)));
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&other_dest).unwrap().count(), 0);
+        let approval = inspect_for_approval(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap();
+        let result = save_after_approval(&c.data, &c.dest, approval).unwrap();
+        assert_eq!(result.inventory_sha256, plan.inventory_sha256);
+        assert_eq!(crate::open_project_folder(&c.dest).unwrap().latest_raw, RAW);
+        assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&other_source).unwrap()));
+    }
+
+    #[test]
     fn failed_publication_cleans_its_files_and_preserves_new_foreign_content() {
         let c = Case::new();
         let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
@@ -419,7 +490,7 @@ mod tests {
         let c = Case::new();
         let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
         let mut unknown = None;
-        assert!(matches!(stage_with(&c.data, ID, &c.dest, &plan.inventory_sha256, |dir| {
+        assert!(matches!(stage_with(&c.data, ID, &c.dest, &plan.inventory_sha256, None, |dir| {
             let file = dir.join("conservar.txt");
             fs::write(&file, "ajeno").unwrap();
             unknown = Some(file);
@@ -434,7 +505,7 @@ mod tests {
     fn source_changing_during_staging_is_rejected_and_cleaned() {
         let c = Case::new();
         let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
-        assert!(matches!(stage_with(&c.data, ID, &c.dest, &plan.inventory_sha256, |_| {
+        assert!(matches!(stage_with(&c.data, ID, &c.dest, &plan.inventory_sha256, None, |_| {
             let mut changed = validate(RAW).unwrap();
             changed.payload.source_revision = 5;
             changed.sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&changed.payload).unwrap()));

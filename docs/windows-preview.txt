@@ -132,9 +132,17 @@ Copias manuales e identificación:
   carpeta para el mismo proyecto: debe conservarlos sin activar el
   guardado automático. Otro proyecto no debe poder identificarla.
 
-Vista previa de una copia (todavía no copia archivos):
+Copia de las definiciones:
 - Vincula las revisiones de un proyecto ficticio. Pulsa Revisar destino
   para una copia y elige una carpeta vacía distinta de la original.
 - Comprueba el número de revisiones y el espacio estimado. Cancelar,
   elegir un destino ocupado o revisar un destino apto no debe escribir
   archivos ni modificar el vínculo de revisiones.
+
+- Pulsa Guardar copia de las definiciones y vuelve a elegir una carpeta
+  vacía. Revisa el origen y la ruta final `.assembler` que muestra
+  la confirmación. Cancela primero: el destino debe seguir vacío.
+- Repite y confirma. Abre la nueva carpeta con Abrir proyecto desde carpeta:
+  debe mostrar la última revisión y las anteriores. El original y su
+  vínculo deben seguir intactos. No se incluyen el catálogo, el código,
+  las políticas ni las credenciales.

@@ -214,12 +214,26 @@ pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, Wor
     Ok(Some(root))
 }
 
-pub use crate::definition_clone::{DefinitionClonePlan, StagedDefinitionClone};
+pub use crate::definition_clone::{DefinitionCloneApproval, DefinitionClonePlan, StagedDefinitionClone};
 
 /// Preview only. Source is the current verified definition link, and the
 /// destination must come from the native chooser. No file is copied or linked.
 pub fn plan_linked_definition_clone(data: &Path, id: &str, selected: &Path) -> Result<DefinitionClonePlan, WorkspaceError> {
     super::definition_clone::preview(data, id, selected, super::disk_space::available_bytes)
+}
+
+/// Capture the canonical paths and verified native selection before confirmation.
+pub fn inspect_definition_clone_approval(
+    data: &Path, id: &str, selected: &Path, expected_sha256: &str,
+) -> Result<DefinitionCloneApproval, WorkspaceError> {
+    super::definition_clone::inspect_for_approval(data, id, selected, expected_sha256)
+}
+
+/// Revalidate the same paths and inventory after confirmation, stage and publish.
+pub fn save_approved_definition_clone(
+    data: &Path, selected: &Path, approval: DefinitionCloneApproval,
+) -> Result<DefinitionClonePlan, WorkspaceError> {
+    super::definition_clone::save_after_approval(data, selected, approval)
 }
 
 /// Prepare a temporary, verified copy from an already approved inventory.

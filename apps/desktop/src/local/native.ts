@@ -102,3 +102,10 @@ export const readNativeCatalogMirror=(projectId:string)=>
 export async function previewNativeDefinitionClone(projectId:string){
  return parseDefinitionClonePreview(await invoke<unknown>('workspace_preview_definition_clone',{projectId}));
 }
+
+export async function saveNativeDefinitionClone(projectId:string,inventorySha256:string){
+ const saved=parseDefinitionClonePreview(await invoke<unknown>('workspace_save_definition_clone',{projectId,inventorySha256}));
+ if(saved&&saved.inventorySha256!==inventorySha256)
+  throw new LocalFailure('INVALID','La huella devuelta no coincide con la vista previa. Revisa la carpeta antes de reintentar.');
+ return saved;
+}

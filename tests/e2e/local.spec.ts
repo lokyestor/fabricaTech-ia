@@ -1199,3 +1199,53 @@ test('la vista previa de copia revisa el destino sin guardar ni mover archivos',
  expect(previews).toHaveLength(4);
  expect(previews.every(c=>Object.keys(c.args).join(',')==='projectId'&&c.args.projectId===previews[0].args.projectId)).toBe(true);
 });
+
+test('guarda las definiciones solo con vista previa vigente y confirmación de escritorio',async({page})=>{
+ await page.addInitScript(()=>{
+  const writes:Record<string,unknown>[]=[];
+  Object.defineProperty(window,'definitionCloneWrites',{value:writes});
+  Object.defineProperty(window,'isTauri',{value:true});
+  let previews=0;
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    if(command==='workspace_link_status')return true;
+    if(command==='workspace_code_status')return false;
+    const plan=(hash:string)=>({snapshotCount:2,revisionCount:2,latestRevision:5,snapshotBytes:2000,
+     requiredBytes:1054672,availableBytes:16777216,inventorySha256:hash.repeat(64)});
+    if(command==='workspace_preview_definition_clone')return plan(++previews===1?'a':'b');
+    if(command!=='workspace_save_definition_clone')throw Error('Comando no esperado: '+command);
+    writes.push(args);
+    if(writes.length===1)return null;
+    if(writes.length===2)throw 'Las revisiones de origen cambiaron. Repite la vista previa antes de preparar una copia.';
+    return plan('b');
+   }
+  }});
+ });
+ const writes=()=>page.evaluate(()=>(window as unknown as {definitionCloneWrites:Record<string,unknown>[]}).definitionCloneWrites);
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Proyecto ficticio con dos revisiones');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar destino para una copia'}).click();
+ const dialog=page.getByRole('dialog',{name:'Vista previa de la copia'});
+ const select=dialog.getByRole('button',{name:'Elegir destino de la copia'});
+ const save=dialog.getByRole('button',{name:'Guardar copia de las definiciones'});
+ await expect(save).toHaveCount(0);
+ await select.click();
+ await expect(save).toBeEnabled();
+ expect(await writes()).toEqual([]);
+ await save.click();
+ await expect(dialog.getByText('Guardado cancelado. No se creó una copia.')).toBeVisible();
+ await expect(save).toBeEnabled();
+ await save.click();
+ await expect(dialog.getByRole('alert')).toContainText('Las revisiones de origen cambiaron');
+ await expect(save).toHaveCount(0);
+ await select.click();
+ await save.click();
+ await expect(dialog.getByRole('status')).toContainText('Copia guardada y verificada.');
+ await expect(dialog.getByRole('status')).toContainText('Última revisión: 5.');
+ await expect(save).toHaveCount(0);
+ const entries=await writes();
+ expect(entries).toHaveLength(3);
+ expect(entries[0].projectId).toMatch(/^local-/);
+ expect(entries).toEqual(['a','a','b'].map(hash=>({projectId:entries[0].projectId,inventorySha256:hash.repeat(64)})));
+});

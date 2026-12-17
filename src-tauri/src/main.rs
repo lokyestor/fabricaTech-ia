@@ -150,6 +150,45 @@ async fn workspace_preview_definition_clone(
 }
 
 #[tauri::command]
+async fn workspace_save_definition_clone(
+    app: AppHandle,
+    state: State<'_, FolderLinksLock>,
+    project_id: String,
+    inventory_sha256: String,
+) -> Result<Option<folder_links::DefinitionClonePlan>, String> {
+    if project_id.len() != 42 || inventory_sha256.len() != 64
+        || !inventory_sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("Repite la vista previa antes de guardar.".into());
+    }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = app.dialog().file()
+            .set_title("Elige la carpeta vacía donde guardar la copia")
+            .blocking_pick_folder()
+        else { return Ok(None); };
+        let selected = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
+        let approval = {
+            let _guard = lock.0.lock().map_err(|_| "No pude acceder a la carpeta vinculada.".to_string())?;
+            folder_links::inspect_definition_clone_approval(&data, &project_id, &selected, &inventory_sha256)
+                .map_err(|e| e.to_string())?
+        };
+        let message = format!(
+            "Origen vinculado:\n{}\n\nCarpeta final de la copia:\n{}\n\nSe guardarán {} revisiones verificadas (última: {}). La copia conserva la identidad del proyecto. No modifica el original ni el vínculo y no incluye código, catálogo, políticas ni credenciales.",
+            approval.source().display(), approval.destination().join(".assembler").display(),
+            approval.plan().revision_count, approval.plan().latest_revision,
+        );
+        if !confirm_checkpoint(&app, "Confirmar copia de las definiciones", &message) {
+            return Ok(None);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude acceder a la carpeta vinculada.".to_string())?;
+        folder_links::save_approved_definition_clone(&data, &selected, approval)
+            .map(Some).map_err(|e| e.to_string())
+    }).await.map_err(|_| "No se pudo guardar la copia de las definiciones.".to_string())?
+}
+
+#[tauri::command]
 async fn workspace_code_status(app:AppHandle,state:State<'_,FolderLinksLock>,project_id:String)->Result<bool,String>{
     let lock=state.inner().clone();
     let data=app.path().app_local_data_dir().map_err(|_|"No pude localizar los datos de esta app.".to_string())?;
@@ -330,7 +369,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(FolderLinksLock::default())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_save_catalog_mirror,workspace_read_catalog_mirror,workspace_preview_definition_clone,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_save_catalog_mirror,workspace_read_catalog_mirror,workspace_preview_definition_clone,workspace_save_definition_clone,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }
