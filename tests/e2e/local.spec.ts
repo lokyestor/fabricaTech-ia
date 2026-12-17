@@ -774,3 +774,49 @@ test('las versiones Web se guardan tras confirmar y se recuperan sin cambiar la 
  await expect(page.getByText(/Copia recuperada: web-recuperada-r1.html/)).toBeVisible();
  await expect(page.getByText(/Revisión 2 · Última guardada/)).toBeVisible();
 });
+
+test('genera un catálogo que busca por nombre sin conexión desde un requisito confirmado',async({page,browser},testInfo)=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Catálogo funcional');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Buscar productos por nombre\nAceptar pagos');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ const prepare=page.getByRole('button',{name:'Preparar catálogo web'});
+ await expect(prepare).toHaveCount(0);
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Confirmar 2 requisitos'}).click();
+ await expect(prepare).toHaveCount(0);
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+ await prepare.click();
+ const dialog=page.getByRole('dialog',{name:'Preparar catálogo web'});
+ const products=dialog.getByRole('textbox',{name:'Productos, uno por línea'});
+ const generate=dialog.getByRole('button',{name:'Generar y descargar catálogo HTML'});
+ await products.fill('x'.repeat(121));
+ await generate.click();
+ await expect(dialog.getByRole('alert')).toContainText('120 caracteres');
+ await products.fill('Té verde\nCafé <selección> & grano\nPan');
+ const [download]=await Promise.all([page.waitForEvent('download'),generate.click()]);
+ const target=testInfo.outputPath('catalogo.html');
+ await download.saveAs(target);
+ const html=await readFile(target,'utf8');
+ expect(html).not.toContain('Aceptar pagos');
+ expect(html).not.toContain('Una tienda de ejemplo.');
+ const ctx=await browser.newContext({offline:true});
+ const external:string[]=[];
+ ctx.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url());});
+ try{
+  const output=await ctx.newPage();
+  await output.goto(pathToFileURL(target).href);
+  const search=output.getByRole('searchbox',{name:'Buscar productos por nombre'});
+  await expect(output.getByRole('status')).toHaveText('3 productos.');
+  await search.fill('CAFE');
+  await expect(output.getByRole('listitem')).toHaveText(['Café <selección> & grano']);
+  await expect(output.getByRole('status')).toHaveText('1 producto.');
+  await search.fill('sin coincidencia');
+  await expect(output.getByRole('listitem')).toHaveCount(0);
+  await expect(output.getByRole('status')).toHaveText('No hay coincidencias.');
+  await search.fill('');
+  await expect(output.getByRole('listitem')).toHaveCount(3);
+  expect(external).toEqual([]);
+ }finally{await ctx.close();}
+});
