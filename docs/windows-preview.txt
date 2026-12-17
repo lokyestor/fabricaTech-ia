@@ -123,3 +123,11 @@ Activación o cambio de la carpeta de revisiones:
 - La carpeta de otro proyecto o una .assembler ajena sin identificar no
   se adopta. Si el destino guarda copias manuales válidas del mismo
   proyecto, se conservan al activar las revisiones automáticas.
+
+Copias manuales e identificación:
+- Prueba Guardar copia en carpeta e Identificar carpeta de proyecto con
+  un destino ficticio. Ambas acciones piden confirmar .assembler y el
+  espacio disponible antes de escribir. Cancela: no deben aparecer archivos.
+- Guarda dos copias: los dos JSON deben quedar intactos. Identifica la
+  carpeta para el mismo proyecto: debe conservarlos sin activar el
+  guardado automático. Otro proyecto no debe poder identificarla.

@@ -22,7 +22,7 @@ export function ProjectFolder({project}:{project:LocalProject}){
  <button type="button" className="button" onClick={()=>{setOpen(true);setError('');setNote('');}}>Identificar carpeta de proyecto</button>
  {note&&<Notice>{note}</Notice>}
  {open&&<Modal title="Identificar una carpeta para este proyecto" close={()=>{if(!busy)setOpen(false);}}>
- <p>Se creará solo un registro con el identificador de este proyecto en <code>.assembler/workspace-manifest.json</code>. Después usa Guardar copia en carpeta y elige esa misma carpeta para guardar sus revisiones. No se moverán archivos ni se iniciará una sincronización.</p>
+ <p>Después de confirmar la ruta, se creará solo un registro con el identificador de este proyecto en <code>.assembler/workspace-manifest.json</code>. Después usa Guardar copia en carpeta y elige esa misma carpeta para guardar sus revisiones. No se moverán archivos ni se iniciará una sincronización.</p>
  <p>Si la carpeta pertenece a otro proyecto o su registro no se puede validar, no se reemplazará.</p>
  {error&&<Notice error>{error}</Notice>}
  <button type="button" className="button primary" disabled={busy} onClick={()=>void choose()}>{busy?'Comprobando carpeta…':'Elegir carpeta'}</button>

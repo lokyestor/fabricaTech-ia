@@ -4,15 +4,29 @@ use tauri::{AppHandle, Manager, State};
 use fabricatech_workspace::folder_links;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
+fn confirm_definition_write(app: &AppHandle, root: &std::path::Path, title: &str, details: &str) -> Result<bool, String> {
+    let space = folder_links::definition_destination_free_mib(root).map_err(|e| e.to_string())?;
+    let message = format!("Carpeta final:\n{}\nEspacio disponible: {space} MiB.\n\n{details}", root.join(".assembler").display());
+    Ok(confirm_checkpoint(app, title, &message))
+}
+
 #[tauri::command]
-async fn workspace_save_snapshot(app: AppHandle, raw: String) -> Result<Option<String>, String> {
+async fn workspace_save_snapshot(app: AppHandle, state: State<'_, FolderLinksLock>, raw: String) -> Result<Option<String>, String> {
     if raw.len() > fabricatech_workspace::LIMIT_BYTES {
         return Err("La copia supera el tamaño permitido.".into());
     }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let Some(folder) = app.dialog().file().set_title("Elige la carpeta del proyecto").blocking_pick_folder() else { return Ok(None); };
         let path = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
-        fabricatech_workspace::save_snapshot(&path, &raw).map(Some).map_err(|e| e.to_string())
+        let destination = folder_links::inspect_snapshot_destination(&data, &path, &raw).map_err(|e| e.to_string())?;
+        if !confirm_definition_write(&app, &destination, "Confirmar copia manual",
+            "Se guardará una copia nueva de la definición. No se reemplazarán otras copias ni se activará el guardado automático.")? {
+            return Ok(None);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude acceder a la carpeta del proyecto.".to_string())?;
+        folder_links::save_manual_snapshot(&data, &path, &destination, &raw).map(Some).map_err(|e| e.to_string())
     }).await.map_err(|_| "No se pudo abrir el guardado de escritorio.".to_string())?
 }
 
@@ -26,14 +40,22 @@ async fn workspace_open_snapshot(app: AppHandle) -> Result<Option<String>, Strin
 }
 
 #[tauri::command]
-async fn workspace_prepare_folder(app: AppHandle, project_id: String) -> Result<Option<bool>, String> {
+async fn workspace_prepare_folder(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String) -> Result<Option<bool>, String> {
     if project_id.len() != 42 {
         return Err("El identificador del proyecto no es válido.".into());
     }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let Some(folder) = app.dialog().file().set_title("Elige la carpeta para identificar este proyecto").blocking_pick_folder() else { return Ok(None); };
         let path = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
-        fabricatech_workspace::prepare_project_folder(&path, &project_id).map(Some).map_err(|e| e.to_string())
+        let destination = folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())?;
+        if !confirm_definition_write(&app, &destination, "Confirmar identificación",
+            "Se guardará solo el identificador del proyecto. No se modificarán las copias existentes.")? {
+            return Ok(None);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude acceder a la carpeta del proyecto.".to_string())?;
+        folder_links::identify_definition_folder(&data, &path, &destination, &project_id).map(Some).map_err(|e| e.to_string())
     }).await.map_err(|_| "No se pudo abrir el selector de carpetas.".to_string())?
 }
 
@@ -62,9 +84,10 @@ async fn workspace_link_folder(app: AppHandle, state: State<'_, FolderLinksLock>
             let _guard = lock.0.lock().map_err(|_| "No se pudo comprobar la carpeta de revisiones.".to_string())?;
             folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())?
         };
-        let space = folder_links::definition_destination_free_mib(&destination).map_err(|e| e.to_string())?;
-        let message = format!("Carpeta de revisiones:\n{}\nEspacio disponible: {space} MiB.\n\nSe guardará una copia de la revisión actual y se recordará esta carpeta para futuras revisiones. No se borrarán copias anteriores.", destination.join(".assembler").display());
-        if !confirm_checkpoint(&app, "Confirmar carpeta de revisiones", &message) { return Ok(None); }
+        if !confirm_definition_write(&app, &destination, "Confirmar carpeta de revisiones",
+            "Se guardará una copia de la revisión actual y se recordará esta carpeta para futuras revisiones. No se borrarán copias anteriores.")? {
+            return Ok(None);
+        }
         let _guard=lock.0.lock().map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?;
         if folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())? != destination {
             return Err("Cambió la carpeta seleccionada. No se activó el guardado.".into());

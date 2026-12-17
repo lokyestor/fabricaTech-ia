@@ -114,6 +114,42 @@ pub fn definition_destination_free_mib(root: &Path) -> Result<u64, WorkspaceErro
     check_bootstrap_capacity(folder.as_deref().unwrap_or(root), super::disk_space::available_bytes).map(|n| n / MIB)
 }
 
+/// Read-only validation for the manual save flow. The backup's own verified
+/// identity is authoritative; the frontend does not supply a second identity.
+pub fn inspect_snapshot_destination(data: &Path, selected: &Path, raw: &str) -> Result<PathBuf, WorkspaceError> {
+    let copy = validate(raw)?;
+    inspect_definition_destination(data, selected, &copy.payload.source_id)
+}
+
+fn verify_definition_storage(
+    data: &Path, selected: &Path, id: &str, expected: &Path,
+    measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>,
+) -> Result<(), WorkspaceError> {
+    if inspect_definition_destination(data, selected, id)? != expected {
+        return Err(WorkspaceError::Destination);
+    }
+    let folder = definition_subfolder(expected)?;
+    let probe = folder.as_deref().unwrap_or(expected);
+    check_bootstrap_capacity(probe, measure)?;
+    super::git_seed::check_publication_storage(probe)?;
+    if inspect_definition_destination(data, selected, id)? != expected {
+        return Err(WorkspaceError::Destination);
+    }
+    Ok(())
+}
+
+pub fn save_manual_snapshot(data: &Path, selected: &Path, expected: &Path, raw: &str) -> Result<String, WorkspaceError> {
+    let copy = validate(raw)?;
+    verify_definition_storage(data, selected, &copy.payload.source_id, expected, super::disk_space::available_bytes)?;
+    // A portable manual backup neither sets the automatic link nor introduces a marker.
+    super::save_snapshot(expected, raw)
+}
+
+pub fn identify_definition_folder(data: &Path, selected: &Path, expected: &Path, id: &str) -> Result<bool, WorkspaceError> {
+    verify_definition_storage(data, selected, id, expected, super::disk_space::available_bytes)?;
+    super::prepare_project_folder(expected, id)
+}
+
 // The caller must get selected_root from the user through the native chooser.
 pub fn activate(data:&Path, selected_root:&Path, id:&str, raw:&str)->Result<(),WorkspaceError>{
     activate_with_capacity(data, selected_root, id, raw, super::disk_space::available_bytes)
@@ -125,13 +161,7 @@ fn activate_with_capacity(
 ) -> Result<(), WorkspaceError> {
     if !valid_project_id(id)||raw.len()>LIMIT_BYTES||validate(raw)?.payload.source_id!=id{return Err(WorkspaceError::Invalid);}
     let root = inspect_definition_destination(data, selected_root, id)?;
-    let folder = definition_subfolder(&root)?;
-    let probe = folder.as_deref().unwrap_or(&root);
-    check_bootstrap_capacity(probe, measure)?;
-    super::git_seed::check_publication_storage(probe)?;
-    if inspect_definition_destination(data, selected_root, id)? != root {
-        return Err(WorkspaceError::Destination);
-    }
+    verify_definition_storage(data, selected_root, id, &root, measure)?;
     let store=store_dir(data,true)?.ok_or(WorkspaceError::Destination)?;
     let path=link_path(&store,id);
     // Never replace an unexpected or redirected record.
@@ -411,6 +441,49 @@ mod code_tests {
         }
     }
     impl Drop for Scratch {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+
+    #[test]
+    fn manual_backup_and_identification_keep_files_and_do_not_activate_a_link() {
+        let temp = Scratch::new();
+        let selected = temp.0.join("respaldo");
+        let data = temp.0.join("perfil");
+        fs::create_dir(&selected).unwrap();
+        let raw = include_str!("../../../tests/fixtures/native-snapshot.json");
+        let root = inspect_snapshot_destination(&data, &selected, raw).unwrap();
+        assert_eq!(fs::read_dir(&selected).unwrap().count(), 0);
+        assert!(!data.exists());
+
+        let first = save_manual_snapshot(&data, &selected, &root, raw).unwrap();
+        let second = save_manual_snapshot(&data, &selected, &root, raw).unwrap();
+        assert_ne!(first, second);
+        let marker = root.join(".assembler").join(MANIFEST_NAME);
+        assert!(!marker.exists());
+        assert!(matches!(identify_definition_folder(&data, &selected, &root, B), Err(WorkspaceError::DifferentProject)));
+        assert!(!marker.exists());
+        assert!(identify_definition_folder(&data, &selected, &root, A).unwrap());
+        assert!(!identify_definition_folder(&data, &selected, &root, A).unwrap());
+        assert_eq!(fs::read_to_string(root.join(first)).unwrap(), raw);
+        assert_eq!(fs::read_to_string(root.join(second)).unwrap(), raw);
+        assert!(!has_folder_link(&data, A).unwrap());
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn mismatched_confirmation_cannot_create_a_manual_backup_or_a_marker() {
+        let temp = Scratch::new();
+        let data = temp.0.join("perfil");
+        let original = temp.0.join("original");
+        let different = temp.0.join("distinto");
+        fs::create_dir(&original).unwrap();
+        fs::create_dir(&different).unwrap();
+        let raw = include_str!("../../../tests/fixtures/native-snapshot.json");
+        let root = inspect_snapshot_destination(&data, &original, raw).unwrap();
+        assert!(matches!(save_manual_snapshot(&data, &different, &root, raw), Err(WorkspaceError::Destination)));
+        assert!(matches!(identify_definition_folder(&data, &different, &root, A), Err(WorkspaceError::Destination)));
+        assert!(inspect_snapshot_destination(&data, &original, &raw.replace("Tienda vecinal", "alterado")).is_err());
+        assert_eq!(fs::read_dir(original).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(different).unwrap().count(), 0);
+    }
 
     #[test]
     fn definition_preview_keeps_legacy_copies_and_rejects_foreign_claims() {
