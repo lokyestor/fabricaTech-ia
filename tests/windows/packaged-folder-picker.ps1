@@ -103,11 +103,57 @@ function Find-OwnPicker {
     return $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $criteria)
 }
 
-function Get-PickerControlById($Picker, [string]$Id) {
-    $match = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id
+function Get-OwnPickerButtons($Picker) {
+    if ($Picker.Current.ProcessId -ne $process.Id -or -not $Picker.Current.NativeWindowHandle) {
+        throw 'No se pudo verificar el proceso del selector para leer sus botones.'
+    }
+    $kind = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button
     )
-    return $Picker.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
+    $owner = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$process.Id
+    )
+    $criteria = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($kind, $owner))
+    foreach ($candidate in $Picker.FindAll([System.Windows.Automation.TreeScope]::Descendants, $criteria)) {
+        $candidate
+    }
+}
+
+function Get-PickerAcceptButton($Picker) {
+    $direct = @()
+    $standard = @()
+    foreach ($candidate in (Get-OwnPickerButtons $Picker)) {
+        $props = $candidate.Current
+        if (-not $props.IsEnabled -or $props.IsOffscreen) { continue }
+        $pattern = $null
+        if (-not $candidate.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+            continue
+        }
+        $label = ([string]$props.Name).Replace('&', '').Trim()
+        if ($label -in @('Select Folder', 'Seleccionar carpeta', 'Choose Folder', 'Elegir carpeta')) {
+            $direct += $candidate
+        } elseif ($props.AutomationId -eq '1' -and $label -in @('Open', 'Abrir', 'OK', 'Aceptar')) {
+            $standard += $candidate
+        }
+    }
+    if ($direct.Count -eq 1) { return $direct[0] }
+    if ($direct.Count -eq 0 -and $standard.Count -eq 1) { return $standard[0] }
+    return $null
+}
+
+function Write-PickerButtonInventory($Picker) {
+    try {
+        $count = 0
+        foreach ($candidate in (Get-OwnPickerButtons $Picker)) {
+            $props = $candidate.Current
+            $label = ([string]$props.Name) -replace '[\r\n]', ' '
+            if ($label.Length -gt 72) { $label = $label.Substring(0, 72) }
+            Write-Host ("Picker button: id={0}; label={1}; enabled={2}; offscreen={3}" -f
+                $props.AutomationId, $label, $props.IsEnabled, $props.IsOffscreen)
+            if (++$count -ge 30) { break }
+        }
+    }
+    catch { Write-Host 'No se pudo leer el inventario de botones del selector.' }
 }
 
 function Find-FixtureFolderItem($Picker) {
@@ -175,10 +221,15 @@ try {
     $item.Select()
     [void](Wait-Ui { $item.Current.IsSelected } 'seleccion de la fila de la carpeta ficticia')
     Write-Host 'Fila de la carpeta ficticia seleccionada por accesibilidad.'
-    $select = Wait-Ui { Get-PickerControlById $picker '1' } 'boton de seleccion del dialogo'
-    if ($select.Current.ControlType -ne $button -or -not $select.Current.IsEnabled -or $select.Current.ProcessId -ne $process.Id) {
-        throw 'No se pudo verificar el boton de seleccion del selector propio.'
+    try {
+        $select = Wait-Ui { Get-PickerAcceptButton $picker } 'boton visible para aceptar la carpeta seleccionada'
     }
+    catch {
+        Write-PickerButtonInventory $picker
+        throw
+    }
+    if (-not $item.Current.IsSelected) { throw 'La fila ficticia dejo de estar seleccionada.' }
+    Write-Host ("Boton de seleccion verificado: {0} (id {1})." -f $select.Current.Name, $select.Current.AutomationId)
     Invoke-Control $select
     [void](Wait-Ui { -not (Find-OwnPicker) } 'cierre del selector al elegir la carpeta ficticia')
     $acceptName = 'Abrir revisi' + [char]0x00f3 + 'n verificada'
