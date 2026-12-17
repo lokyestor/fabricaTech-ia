@@ -20,6 +20,15 @@ pantallas de demostración prueban el flujo visual, no sus motores.
 | 8–15: controles, cambios, datos, portabilidad y diseño | Pendiente | Las vistas simuladas y respaldos locales no equivalen a controles, cápsulas o adaptadores certificados. |
 | 16–31 y fases adicionales | Pendiente | Sujetas a sus pruebas de aceptación, permisos y límites respectivos. |
 
+El núcleo de disco admite una copia adicional del respaldo del catálogo en
+`.assembler/respaldos-catalogo` de la carpeta del proyecto. Exige identidad
+verificada y una definición guardada con revisión suficiente. Guarda un JSON
+por cantidad de versiones (hasta diez), sin sobrescribir: repetir la misma
+copia no crea otra, y una diferente con el mismo número se rechaza. El núcleo
+valida el esquema cerrado y la huella del respaldo; la interfaz debe seguir
+reconstruyendo el HTML y comprobando su propia huella al importar. Aún no se
+ofrece como acción del escritorio ni se guarda automáticamente.
+
 Orden inmediato: cerrar normalización y controles de requisitos;
 terminar el ciclo de workspace y su recuperación; fortalecer la primera
 ruta de referencia antes de ampliar el catálogo. No habilitar ejecución, infraestructura,

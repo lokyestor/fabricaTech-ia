@@ -9,6 +9,7 @@ use std::{
 use uuid::Uuid;
 
 pub mod folder_links;
+pub mod catalog_mirror;
 pub mod web_revision;
 mod git_seed;
 

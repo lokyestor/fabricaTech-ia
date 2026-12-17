@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from "node:fs/promises";
 import {makeCatalogBackup,maxCatalogBackupBytes,readCatalogBackup} from '../apps/desktop/src/local/catalog-backup.ts';
 import {createCatalogReceipt} from '../apps/desktop/src/local/catalog-receipt.ts';
 import {renderCatalogPage} from '../apps/desktop/src/local/catalog-recipe.ts';
@@ -28,4 +29,14 @@ test('rechaza datos modificados incluso con huella de envoltorio recalculada',as
  await assert.rejects(readCatalogBackup(encoder.encode(JSON.stringify(copy)),projectId),/huella/);
  copy.sha256=await sha256Hex(encoder.encode(JSON.stringify(copy.data)));
  await assert.rejects(readCatalogBackup(encoder.encode(JSON.stringify(copy)),projectId),/comprobar el historial/);
+});
+
+test('las copias que lee el motor de disco reconstruyen el catálogo exacto',async()=>{
+ for(const count of [1,2]){
+  const bytes=Uint8Array.from(await readFile(new URL(`./fixtures/catalog-mirror-${count}.json`,import.meta.url)));
+  const rows=await readCatalogBackup(bytes,projectId);
+  assert.equal(rows.length,count);
+  assert.deepEqual(rows.map(row=>row.products),[['Café','Té & limón'],['Fruta 🍐','Pan “integral”']].slice(0,count));
+  assert.deepEqual(await makeCatalogBackup(projectId,rows),bytes);
+ }
 });
