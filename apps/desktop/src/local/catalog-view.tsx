@@ -19,8 +19,8 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    const current=latest&&catalogSource(latest);
    if(!latest||!current||current.revision!==prepared.revision||current.requirementId!==prepared.requirementId||
      current.name!==prepared.name||currentPolicyReview(latest)?.serial!==currentPolicyReview(snapshot)?.serial){
-    setSnapshot(null);setRows('');update(state);
-    setStatus('El proyecto o su política cambió. Prepara el catálogo con la revisión guardada.');
+    setSnapshot(null);update(state);
+    setStatus('No se descargó el catálogo: el proyecto o su política cambió. Conservé los productos en esta pantalla; vuelve a preparar el catálogo con la revisión vigente.');
     return;
    }
    const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
@@ -33,7 +33,7 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
  if(project.brief.platform!=='Web')return null;
  return <Card title="Catálogo web con buscador">
   <p>Genera una página que filtra productos por nombre sin Internet. No publica nada ni implementa otros requisitos.</p>
-  {source?<button type="button" className="button" onClick={()=>{setSnapshot(project);setRows('');setError('');setStatus('');}}>Preparar catálogo web</button>:
+  {source?<button type="button" className="button" onClick={()=>{setSnapshot(project);setError('');setStatus('');}}>Preparar catálogo web</button>:
     <p className="muted">Confirma una sola línea con «{catalogRequirement}» (sin punto final) y guarda la revisión de política local.</p>}
   {status&&<Notice>{status}</Notice>}
   {prepared&&<Modal title="Preparar catálogo web" close={()=>{if(!busy){setSnapshot(null);setRows('');}}}>

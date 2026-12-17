@@ -820,3 +820,50 @@ test('genera un catálogo que busca por nombre sin conexión desde un requisito 
   expect(external).toEqual([]);
  }finally{await ctx.close();}
 });
+
+test('bloquea un catálogo preparado si otra pestaña cambia la política o el requisito',async({page,context})=>{
+ const requirement='Buscar productos por nombre';
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Catálogo con revisiones');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill(requirement);
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ const confirm=async(p:Page)=>{
+  await p.getByRole('button',{name:'Revisar requisitos'}).click();
+  await p.getByRole('dialog').getByRole('button',{name:/Confirmar 1 requisito/}).click();
+  await p.getByRole('button',{name:'Revisar política local'}).click();
+  await p.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+ };
+ await confirm(page);
+ const prepare=page.getByRole('button',{name:'Preparar catálogo web'});
+ const dialog=page.getByRole('dialog',{name:'Preparar catálogo web'});
+ const products=dialog.getByRole('textbox',{name:'Productos, uno por línea'});
+ const generate=dialog.getByRole('button',{name:'Generar y descargar catálogo HTML'});
+ const downloads:string[]=[];
+ page.on('download',d=>downloads.push(d.suggestedFilename()));
+ await prepare.click();
+ await products.fill('Té verde\nPan integral');
+ const other=await context.newPage();
+ try{
+  await other.goto(page.url());
+  await other.getByRole('button',{name:'Editar vínculos de política'}).click();
+  const policy=other.getByRole('dialog');
+  await policy.getByLabel('No publicar ni desplegar').selectOption('1');
+  await policy.getByRole('button',{name:'Guardar revisión de política'}).click();
+  await expect(policy).toHaveCount(0);
+  await generate.click();
+  await expect(page.getByText('No se descargó el catálogo:',{exact:false})).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(downloads).toEqual([]);
+  await prepare.click();
+  await expect(products).toHaveValue('Té verde\nPan integral');
+  await other.getByRole('button',{name:'Editar proyecto'}).click();
+  await other.getByRole('textbox',{name:'Qué debe hacer'}).fill('Listar productos por categoría');
+  await other.getByRole('button',{name:'Guardar cambios'}).click();
+  await expect(other.getByRole('button',{name:'Editar proyecto'})).toBeVisible();
+  await generate.click();
+  await expect(page.getByText('No se descargó el catálogo:',{exact:false})).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(prepare).toHaveCount(0);
+  expect(downloads).toEqual([]);
+ }finally{await other.close();}
+});
