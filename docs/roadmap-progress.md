@@ -39,3 +39,8 @@ credenciales ni acciones externas solo porque se dibujaron en la interfaz.
 Cada avance debe tener pruebas de su resultado y de regresión, documentación
 del alcance y commit identificable. Una compilación x64 automatizada no
 sustituye una prueba manual del ejecutable y sus diálogos en Windows.
+
+La verificación de Windows incluye una prueba de arranque y reapertura:
+comprueba la huella del ejecutable del ZIP y observa la ventana principal en
+dos arranques con un perfil temporal de WebView2. No prueba el contenido de la
+ventana ni los selectores nativos.

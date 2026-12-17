@@ -53,6 +53,12 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $destination).Hash.ToLowerInvariant()
           "$hash  FabricaTech.exe" | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:PREVIEW_DIR 'SHA256SUMS.txt')
           "Commit: $env:GITHUB_SHA" | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:PREVIEW_DIR 'BUILD.txt')
+      - name: Abrir y cerrar dos veces el ejecutable preparado
+        shell: pwsh
+        timeout-minutes: 3
+        env:
+          PREVIEW_DIR: ${{ runner.temp }}/fabricatech-preview
+        run: ./tests/windows/packaged-startup.ps1 -PreviewDir $env:PREVIEW_DIR
       - name: Publicar la versión de prueba
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

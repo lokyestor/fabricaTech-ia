@@ -99,3 +99,8 @@ Respaldo del catálogo en carpeta vinculada:
   nuevo la carpeta original. Pulsa Revisar respaldo de la carpeta vinculada
   (o selecciona manualmente el JSON) y confirma después de ver las versiones.
   La copia descargada de una versión debe contener solo los productos ficticios.
+
+Verificación de arranque en GitHub Actions:
+- El job abre el mismo ejecutable que prepara para publicar, verifica su huella y espera su ventana principal en Windows.
+- Lo cierra y lo vuelve a abrir usando un perfil temporal de WebView2. El job no publica el ZIP si falla esta prueba.
+- No prueba clics, guardado o recuperación de proyectos ni diálogos nativos. Para eso, conserva la prueba manual.
