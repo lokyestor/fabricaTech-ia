@@ -214,7 +214,7 @@ pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, Wor
     Ok(Some(root))
 }
 
-pub use crate::definition_clone::{DefinitionCloneApproval, DefinitionClonePlan, StagedDefinitionClone};
+pub use crate::definition_clone::{DefinitionCloneApproval, DefinitionClonePlan, DefinitionCopyComparison, StagedDefinitionClone};
 
 /// Preview only. Source is the current verified definition link, and the
 /// destination must come from the native chooser. No file is copied or linked.
@@ -248,6 +248,13 @@ pub fn publish_staged_definition_clone(
     data: &Path, staged: StagedDefinitionClone,
 ) -> Result<DefinitionClonePlan, WorkspaceError> {
     super::definition_clone::publish(data, staged)
+}
+
+/// Check a saved copy against the linked project without changing either folder.
+pub fn compare_saved_definition_copy(
+    data: &Path, id: &str, selected: &Path,
+) -> Result<DefinitionCopyComparison, WorkspaceError> {
+    super::definition_clone::compare_saved(data, id, selected)
 }
 
 const WORKTREE_STORE: &str = "code-folders-v1";

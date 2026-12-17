@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Modal,Notice} from '../components';
-import type {DefinitionClonePlan} from './definition-clone';
-import {previewNativeDefinitionClone,saveNativeDefinitionClone} from './native';
+import type {DefinitionClonePlan,DefinitionCopyComparison} from './definition-clone';
+import {compareNativeDefinitionCopy,previewNativeDefinitionClone,saveNativeDefinitionClone} from './native';
 
 const size=(n:number)=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:2}).format(n/1048576)+' MiB';
 const message=(e:unknown,fallback:string)=>typeof e==='string'?e:e instanceof Error?e.message:fallback;
@@ -58,6 +58,36 @@ export function DefinitionClonePreview({projectId,disabled}:{projectId:string;di
     {plan&&<button type="button" className="button primary" disabled={!!busy} onClick={()=>void save()}>{busy==='save'?'Guardando copia…':'Guardar copia de las definiciones'}</button>}
     <button type="button" className={plan?'button':'button primary'} disabled={!!busy} onClick={()=>void choose()}>{busy==='preview'?'Comprobando destino…':'Elegir destino de la copia'}</button>
    </div>
+  </Modal>}
+ </>;
+}
+
+export function DefinitionCopyCheck({projectId,disabled}:{projectId:string;disabled:boolean}){
+ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
+ const [result,setResult]=useState<DefinitionCopyComparison|null>(null),[error,setError]=useState('');
+ function reset(){setResult(null);setError('');}
+ async function choose(){
+  if(busy)return;
+  reset();setBusy(true);
+  try{setResult(await compareNativeDefinitionCopy(projectId));}
+  catch(e){setError(message(e,'No se pudo comprobar la copia guardada.'));}
+  finally{setBusy(false);}
+ }
+ return <>
+  <button type="button" className="button" disabled={disabled} onClick={()=>{reset();setOpen(true);}}>Comprobar una copia guardada</button>
+  {open&&<Modal title="Comparar copia con carpeta vinculada" close={()=>{if(!busy)setOpen(false);}}>
+   <p>Comprueba si las definiciones de la copia son idénticas a las que guarda la carpeta vinculada. No se moverán archivos ni se cambiará el vínculo.</p>
+   <p className="muted">Esta comprobación no incluye el catálogo ni el código.</p>
+   <button type="button" className="button primary" disabled={busy} onClick={()=>void choose()}>{busy?'Comparando…':'Elegir copia para comparar'}</button>
+   {error&&<Notice error>{error}</Notice>}
+   {result&&<div className="local-copy-change" role="status">
+    <p><strong>{result.matches?'Las definiciones de la copia coinciden.':'Las definiciones de la copia no coinciden.'}</strong></p>
+    <dl>
+     <dt>Carpeta vinculada</dt><dd>{result.linkedRevisions} guardadas · Última revisión: {result.linkedRevision}</dd>
+     <dt>Copia elegida</dt><dd>{result.copyRevisions} guardadas · Última revisión: {result.copyRevision}</dd>
+    </dl>
+    {!result.matches&&<p>El número de revisión puede coincidir aunque el contenido o los archivos sean distintos.</p>}
+   </div>}
   </Modal>}
  </>;
 }

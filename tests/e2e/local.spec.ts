@@ -1249,3 +1249,43 @@ test('guarda las definiciones solo con vista previa vigente y confirmación de e
  expect(entries[0].projectId).toMatch(/^local-/);
  expect(entries).toEqual(['a','a','b'].map(hash=>({projectId:entries[0].projectId,inventorySha256:hash.repeat(64)})));
 });
+
+test('compara una copia por sus definiciones, aunque el número de revisión coincida',async({page})=>{
+ await page.addInitScript(()=>{
+  Object.defineProperty(window,'isTauri',{value:true});
+  const compares:Record<string,unknown>[]=[];
+  Object.defineProperty(window,'definitionComparisons',{value:compares});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    if(command==='workspace_link_status')return true;
+    if(command==='workspace_code_status')return false;
+    if(command!=='workspace_compare_definition_copy')throw Error('No se esperaba una escritura: '+command);
+    compares.push(args);
+    if(compares.length===2)return null;
+    if(compares.length===3)throw 'La copia no pasó la comprobación de integridad.';
+    return {matches:compares.length===1,linkedRevision:5,copyRevision:5,linkedRevisions:2,copyRevisions:2};
+   }
+  }});
+ });
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Comparar un proyecto ficticio');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Comprobar una copia guardada'}).click();
+ const dialog=page.getByRole('dialog',{name:'Comparar copia con carpeta vinculada'});
+ const choose=dialog.getByRole('button',{name:'Elegir copia para comparar'});
+ const status=dialog.getByRole('status');
+ await expect(status).toHaveCount(0);
+ await choose.click();
+ await expect(status).toContainText('Las definiciones de la copia coinciden.');
+ await choose.click();
+ await expect(choose).toBeEnabled();
+ await expect(status).toHaveCount(0);
+ await choose.click();
+ await expect(dialog.getByRole('alert')).toContainText('comprobación de integridad');
+ await choose.click();
+ await expect(status).toContainText('Las definiciones de la copia no coinciden.');
+ await expect(status.getByText(/Última revisión: 5/)).toHaveCount(2);
+ const compares=await page.evaluate(()=>(window as unknown as {definitionComparisons:Record<string,unknown>[]}).definitionComparisons);
+ expect(compares).toHaveLength(4);
+ expect(compares.every(args=>Object.keys(args).join(',')==='projectId'&&args.projectId===compares[0].projectId)).toBe(true);
+});

@@ -1,4 +1,4 @@
-import {parseDefinitionClonePreview} from './definition-clone';
+import {parseDefinitionClonePreview,parseDefinitionCopyComparison} from './definition-clone';
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {LocalFailure,parseFolderHistory,type LocalProject} from './core';
 import {makeSnapshot,parseSnapshot} from './snapshots';
@@ -108,4 +108,8 @@ export async function saveNativeDefinitionClone(projectId:string,inventorySha256
  if(saved&&saved.inventorySha256!==inventorySha256)
   throw new LocalFailure('INVALID','La huella devuelta no coincide con la vista previa. Revisa la carpeta antes de reintentar.');
  return saved;
+}
+
+export async function compareNativeDefinitionCopy(projectId:string){
+ return parseDefinitionCopyComparison(await invoke<unknown>('workspace_compare_definition_copy',{projectId}));
 }

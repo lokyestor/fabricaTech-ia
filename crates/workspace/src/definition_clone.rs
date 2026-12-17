@@ -97,6 +97,57 @@ pub(super) fn save_after_approval(
     publish(data, staged)
 }
 
+/// A read-only comparison of two definition histories. This is not permission
+/// to change the active link: catalog history and code are not compared.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefinitionCopyComparison {
+    pub matches: bool,
+    pub linked_revision: u64,
+    pub copy_revision: u64,
+    pub linked_revisions: usize,
+    pub copy_revisions: usize,
+}
+
+const PENDING_PUBLICATION: &str = ".fabricatech-publicacion-pendiente";
+
+fn selected_copy_root(data: &Path, source: &Path, selected: &Path) -> Result<PathBuf, WorkspaceError> {
+    let copy = folder_links::checked_workspace_parent(data, selected)?;
+    if copy.starts_with(source) || source.starts_with(&copy) {
+        return Err(WorkspaceError::ComparisonDestination);
+    }
+    let folder = crate::canonical_child(&copy)?;
+    match fs::symlink_metadata(folder.join(PENDING_PUBLICATION)) {
+        Ok(_) => return Err(WorkspaceError::Integrity),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(copy)
+}
+
+pub(super) fn compare_saved(
+    data: &Path, id: &str, selected: &Path,
+) -> Result<DefinitionCopyComparison, WorkspaceError> {
+    let source = folder_links::linked_catalog_root(data, id)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
+    let copy = selected_copy_root(data, &source, selected)?;
+    let read = |root: &Path| inventory(root, id, u64::MAX, |_, _| {});
+    let original = read(&source)?;
+    let candidate = read(&copy)?;
+    if read(&source)? != original || read(&copy)? != candidate
+        || folder_links::linked_catalog_root(data, id)?.as_ref() != Some(&source)
+        || selected_copy_root(data, &source, selected)? != copy
+    {
+        return Err(WorkspaceError::Integrity);
+    }
+    Ok(DefinitionCopyComparison {
+        matches: original.inventory_sha256 == candidate.inventory_sha256,
+        linked_revision: original.latest_revision,
+        copy_revision: candidate.latest_revision,
+        linked_revisions: original.revision_count,
+        copy_revisions: candidate.revision_count,
+    })
+}
+
 fn inventory(
     source: &Path, id: &str, available_bytes: u64,
     mut capture: impl FnMut(&str, &[u8]),
@@ -305,7 +356,7 @@ fn publish_with(
     // The final directory is created exclusively. It is not openable until its
     // marker is published; an error discards only the files owned by this attempt.
     let mut output = OwnedDirectory::create(destination, ".assembler")?;
-    let guard_name = ".fabricatech-publicacion-pendiente";
+    let guard_name = PENDING_PUBLICATION;
     let guard_bytes = Uuid::new_v4().to_string();
     output.write(guard_name.into(), guard_bytes.as_bytes())?;
     for (name, evidence) in &staged.owned.files {
@@ -419,6 +470,52 @@ mod tests {
         assert_eq!(result.inventory_sha256, plan.inventory_sha256);
         assert_eq!(crate::open_project_folder(&c.dest).unwrap().latest_raw, RAW);
         assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&other_source).unwrap()));
+    }
+
+    #[test]
+    fn comparison_distinguishes_stale_and_divergent_valid_histories_without_writes() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        publish(&c.data, stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap()).unwrap();
+        assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap(), DefinitionCopyComparison {
+            matches: true, linked_revision: 4, copy_revision: 4, linked_revisions: 1, copy_revisions: 1,
+        });
+        let mut next = validate(RAW).unwrap();
+        next.payload.source_revision = 5;
+        next.sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&next.payload).unwrap()));
+        let new_raw = serde_json::to_string(&next).unwrap();
+        save(&c.data, ID, &new_raw).unwrap();
+        assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap(), DefinitionCopyComparison {
+            matches: false, linked_revision: 5, copy_revision: 4, linked_revisions: 2, copy_revisions: 1,
+        });
+        next.payload.brief.name.push_str(" alternativo");
+        next.sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(&next.payload).unwrap()));
+        let divergent = serde_json::to_string(&next).unwrap();
+        crate::save_linked_revision(&c.dest, &divergent).unwrap();
+        assert_eq!(compare_saved(&c.data, ID, &c.dest).unwrap(), DefinitionCopyComparison {
+            matches: false, linked_revision: 5, copy_revision: 5, linked_revisions: 2, copy_revisions: 2,
+        });
+        assert_eq!(crate::open_project_folder(&c.source).unwrap().latest_raw, new_raw);
+        assert_eq!(crate::open_project_folder(&c.dest).unwrap().latest_raw, divergent);
+        assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&c.source).unwrap()));
+    }
+
+    #[test]
+    fn comparison_rejects_the_original_foreign_projects_and_bad_copies() {
+        let c = Case::new();
+        assert!(matches!(compare_saved(&c.data, ID, &c.source), Err(WorkspaceError::ComparisonDestination)));
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        publish(&c.data, stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap()).unwrap();
+        let folder = c.dest.join(".assembler");
+        fs::write(folder.join(PENDING_PUBLICATION), "interrumpido").unwrap();
+        assert!(matches!(compare_saved(&c.data, ID, &c.dest), Err(WorkspaceError::Integrity)));
+        fs::remove_file(folder.join(PENDING_PUBLICATION)).unwrap();
+        fs::write(folder.join("revision-0000000000000004.json"), "inválido").unwrap();
+        assert!(matches!(compare_saved(&c.data, ID, &c.dest), Err(WorkspaceError::IncompleteHistory)));
+        let foreign = c.root.join("foreign");
+        fs::create_dir(&foreign).unwrap();
+        crate::prepare_project_folder(&foreign, "local-12345678-1234-1234-1234-123456789013").unwrap();
+        assert!(matches!(compare_saved(&c.data, ID, &foreign), Err(WorkspaceError::DifferentProject)));
     }
 
     #[test]

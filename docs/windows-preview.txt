@@ -146,3 +146,7 @@ Copia de las definiciones:
   debe mostrar la última revisión y las anteriores. El original y su
   vínculo deben seguir intactos. No se incluyen el catálogo, el código,
   las políticas ni las credenciales.
+- Después, selecciona Comprobar una copia guardada y elige la nueva
+  carpeta. Debe indicar coincidencia. Guarda una revisión posterior en
+  la carpeta vinculada y repite: debe avisar que la copia no coincide,
+  sin escribir en ninguna carpeta ni cambiar el vínculo.
