@@ -901,3 +901,44 @@ test('bloquea un catálogo preparado si otra pestaña cambia la política o el r
   expect(downloads).toEqual([]);
  }finally{await other.close();}
 });
+
+test('guarda dos versiones del catálogo en el proyecto y recupera la primera como ZIP',async({page,context})=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Catálogo con historial');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Buscar productos por nombre');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:/Confirmar 1 requisito/}).click();
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+ const other=await context.newPage();
+ await other.goto(page.url());
+ async function save(p:Page,text:string){
+  await p.getByRole('button',{name:'Preparar catálogo web'}).click();
+  const dialog=p.getByRole('dialog',{name:'Preparar catálogo web'});
+  await dialog.getByRole('textbox',{name:'Productos, uno por línea'}).fill(text);
+  await dialog.getByRole('button',{name:'Guardar como nueva versión local'}).click();
+  await expect(p.getByText('Versión guardada en este perfil.')).toBeVisible();
+ }
+ await Promise.all([save(page,'Té verde'),save(other,'Café tostado')]);
+ await other.close();
+ await page.reload();
+ await page.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+ await expect(page.getByText('Versión 2 · revisión 1 · 1 producto · Última guardada')).toBeVisible();
+ const copies:string[]=[];
+ for(const n of [1,2]){
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar copia de la versión '+n}).click()]);
+  expect(download.suggestedFilename()).toBe('catalogo-version-'+n+'-copia.zip');
+  const zip=new ZipReader(new BlobReader(new Blob([new Uint8Array(await readFile((await download.path())!))])));
+  try{
+   const rows=await zip.getEntries();
+   const html=rows.find((row):row is FileEntry=>!row.directory&&row.filename==='catalogo.html');
+   expect(html).toBeDefined();
+   const content=await html!.getData(new TextWriter());
+   copies.push(content.includes('<li>Té verde</li>')?'Té verde':content.includes('<li>Café tostado</li>')?'Café tostado':'desconocido');
+  }finally{await zip.close();}
+  await expect(page.getByText('Copia de la versión '+n+' solicitada.',{exact:false})).toBeVisible();
+ }
+ expect(copies.sort()).toEqual(['Café tostado','Té verde']);
+ await expect(page.getByText('Versión 2 · revisión 1 · 1 producto · Última guardada')).toBeVisible();
+});

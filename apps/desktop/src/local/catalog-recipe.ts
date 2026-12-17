@@ -26,13 +26,20 @@ function filter(){
 input.addEventListener('input',filter);
 filter();`;
 
-export async function makeCatalogPage(project:LocalProject,raw:string){
- const source=catalogSource(project);
- if(!source)throw new LocalFailure('INVALID','La revisión no admite esta receta.');
+export type CatalogSource=NonNullable<ReturnType<typeof catalogSource>>;
+export function validCatalogProducts(products:unknown):products is string[]{
+ return Array.isArray(products)&&products.length>=1&&products.length<=50&&products.every(s=>
+  typeof s==='string'&&s.length>=1&&s.length<=120&&s===s.trim()&&!/[\u0000-\u001f\u007f]/.test(s));
+}
+export function catalogProducts(raw:string){
  if(raw.length>6200)throw new LocalFailure('INVALID','La lista de productos es demasiado larga.');
  const products=raw.split(/\r\n?|\n/).map(s=>s.trim()).filter(Boolean);
- if(products.length<1||products.length>50||products.some(s=>s.length>120||/[\u0000-\u001f\u007f]/.test(s)))
+ if(!validCatalogProducts(products))
   throw new LocalFailure('INVALID','Escribe entre 1 y 50 productos, uno por línea y de hasta 120 caracteres.');
+ return products;
+}
+
+export async function renderCatalogPage(source:CatalogSource,products:readonly string[]){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(script));
  const hash=btoa(String.fromCharCode(...new Uint8Array(digest)));
  return `<!doctype html>

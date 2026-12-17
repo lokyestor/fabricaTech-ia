@@ -1,13 +1,13 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Card,Modal,Notice} from '../components';
 import {LocalFailure,type LocalProject,type LocalState} from './core';
-import {indexedProjects} from './indexed-db';
-import {currentPolicyReview} from './policy';
+import {indexedCatalogs,indexedProjects} from './indexed-db';
+import {rebuildCatalogVersion,sameCatalogApproval,type CatalogVersion} from './catalog-history';
 import {createCatalogReceipt,type CatalogReceipt} from './catalog-receipt';
 import {makeCatalogPackage} from './catalog-package';
 import {CatalogIntegrity} from './catalog-integrity-view';
 import {sha256Hex} from './reference-package';
-import {catalogRequirement,catalogSource,makeCatalogPage} from './catalog-recipe';
+import {catalogProducts,catalogRequirement,catalogSource,renderCatalogPage} from './catalog-recipe';
 
 function downloadLocal(blob:Blob,name:string){
  const url=URL.createObjectURL(blob);
@@ -19,21 +19,46 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
  const [snapshot,setSnapshot]=useState<LocalProject|null>(null),[rows,setRows]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
  const [receipt,setReceipt]=useState<CatalogReceipt|null>(null);
+ const [versions,setVersions]=useState<CatalogVersion[]>([]),[historyError,setHistoryError]=useState('');
+ const [historyBusy,setHistoryBusy]=useState(false);
+ useEffect(()=>{
+  let current=true;
+  indexedCatalogs.read(project.id).then(rows=>{if(current)setVersions(rows);})
+   .catch(()=>{if(current)setHistoryError('No se pudo leer el historial local del catálogo.');});
+  return ()=>{current=false;};
+ },[project.id]);
+ async function recover(version:number){
+  if(historyBusy)return;
+  setHistoryBusy(true);setHistoryError('');
+  try{
+   const latest=await indexedCatalogs.read(project.id);setVersions(latest);
+   const row=latest.find(v=>v.version===version);
+   if(!row)throw new LocalFailure('INVALID','La versión ya no está disponible.');
+   const bytes=await rebuildCatalogVersion(row);
+   downloadLocal(await makeCatalogPackage(bytes,row.receipt),'catalogo-version-'+version+'-copia.zip');
+   setStatus('Copia de la versión '+version+' solicitada. No cambió la última guardada.');
+  }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo recuperar el catálogo.');}
+  finally{setHistoryBusy(false);}
+ }
  const source=catalogSource(project),prepared=snapshot&&catalogSource(snapshot);
- async function download(format:'html'|'zip'){
+ async function download(format:'html'|'zip'|'save'){
   if(!snapshot||!prepared||busy)return;
   setBusy(true);setError('');
   try{
-   const html=await makeCatalogPage(snapshot,rows);
+   const products=catalogProducts(rows);
+   const html=await renderCatalogPage(prepared,products);
    const bytes=new TextEncoder().encode(html);
    const hash=await sha256Hex(bytes);
    const evidence=createCatalogReceipt(prepared.revision,prepared.requirementId,hash);
+   if(format==='save'){
+    setVersions(await indexedCatalogs.save(snapshot,products,evidence));
+    setSnapshot(null);setRows('');setHistoryError('');setStatus('Versión guardada en este perfil.');
+    return;
+   }
    const file=format==='zip'?await makeCatalogPackage(bytes,evidence):new Blob([bytes],{type:'text/html;charset=utf-8'});
    const state=await indexedProjects.read();
    const latest=state.projects.find(p=>p.id===snapshot.id);
-   const current=latest&&catalogSource(latest);
-   if(!latest||!current||current.revision!==prepared.revision||current.requirementId!==prepared.requirementId||
-     current.name!==prepared.name||currentPolicyReview(latest)?.serial!==currentPolicyReview(snapshot)?.serial){
+   if(!sameCatalogApproval(snapshot,latest)){
     setSnapshot(null);update(state);
     setStatus('No se descargó el catálogo: el proyecto o su política cambió. Conservé los productos en esta pantalla; vuelve a preparar el catálogo con la revisión vigente.');
     return;
@@ -42,10 +67,16 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    setReceipt(evidence);
    setSnapshot(null);setRows('');setStatus(format==='zip'?'Descarga solicitada. Extrae el ZIP y abre catalogo.html para buscar productos.':
     'Descarga solicitada. Abre el HTML en tu navegador para buscar productos.');
-  }catch(e){setError(e instanceof LocalFailure?e.message:'No se pudo generar el catálogo.');}
+  }catch(e){
+   setError(e instanceof LocalFailure?e.message:'No se pudo generar el catálogo.');
+   if(e instanceof LocalFailure&&e.code==='CONFLICT'){
+    setSnapshot(null);setStatus(e.message);
+    try{update(await indexedProjects.read());}catch{setStatus(e.message+' No se pudo recargar el proyecto.');}
+   }
+  }
   finally{setBusy(false);}
  }
- if(project.brief.platform!=='Web')return null;
+ if(project.brief.platform!=='Web'&&!versions.length&&!historyError)return null;
  return <Card title="Catálogo web con buscador">
   <p>Genera una página que filtra productos por nombre sin Internet. No publica nada ni implementa otros requisitos.</p>
   {source?<button type="button" className="button" onClick={()=>{setSnapshot(project);setError('');setStatus('');}}>Preparar catálogo web</button>:
@@ -62,13 +93,23 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
   )}>Descargar ficha del catálogo</button>
  </div>}
  <CatalogIntegrity/>
+ <details className="local-copy-change"><summary>Versiones guardadas del catálogo</summary>
+  <p>Hasta 10 versiones en este perfil. No se incluyen en los respaldos del proyecto. Recuperar no reemplaza ninguna versión.</p>
+  {!versions.length&&<p>Todavía no hay versiones del catálogo.</p>}
+  {!!versions.length&&<ol>{versions.map(row=><li key={row.version}>
+   <p>Versión {row.version} · revisión {row.receipt.revision} · {row.products.length} {row.products.length===1?'producto':'productos'}{row===versions.at(-1)?' · Última guardada':''}</p>
+   <button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void recover(row.version)}>Descargar copia de la versión {row.version}</button>
+  </li>)}</ol>}
+  {historyError&&<Notice error>{historyError}</Notice>}
+ </details>
   {prepared&&<Modal title="Preparar catálogo web" close={()=>{if(!busy){setSnapshot(null);setRows('');}}}>
-   <p>Revisión {prepared.revision} · {prepared.requirementId}. Se incluirán el nombre del proyecto y estos productos en el HTML. No se guarda el listado en el proyecto.</p>
+   <p>Revisión {prepared.revision} · {prepared.requirementId}. Se incluirán el nombre del proyecto y estos productos en el HTML. Si eliges guardar una versión, se conservarán los productos en este perfil. Descargar no guarda una versión.</p>
    <label className="field" htmlFor="catalog-products">Productos, uno por línea</label>
    <textarea id="catalog-products" rows={6} value={rows} maxLength={6200} disabled={busy} onChange={e=>setRows(e.target.value)}/>
    {error&&<Notice error>{error}</Notice>}
    <button type="button" className="button primary" disabled={busy||!rows.trim()} onClick={()=>void download('html')}>Generar y descargar catálogo HTML</button>
    <button type="button" className="button" disabled={busy||!rows.trim()} onClick={()=>void download('zip')}>Descargar catálogo y ficha en ZIP</button>
+   <button type="button" className="button" disabled={busy||!rows.trim()} onClick={()=>void download('save')}>Guardar como nueva versión local</button>
   </Modal>}
  </Card>;
 }
