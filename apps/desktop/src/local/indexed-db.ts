@@ -43,16 +43,24 @@ export const indexedProjects:ProjectStorage={
 // Use the same transaction and object store as project edits. Approval cannot
 // change between reading it and appending a saved catalog.
 const catalogKey=(id:string)=>'catalog-v1:'+id;
+function catalogRestoreDestination(state:LocalState,id:string,raw:unknown,verified:CatalogVersion[]){
+ const target=state.projects.find(p=>p.id===id);
+ const next=readCatalogVersions(verified);
+ const required=next.reduce((rev,item)=>Math.max(rev,item.receipt.revision),0);
+ if(!target||!required)throw new LocalFailure('INVALID','Abre el mismo proyecto antes de recuperar el historial.');
+ if(target.revision<required)
+  throw new LocalFailure('INVALID','Este respaldo necesita la revisión '+required+' o una posterior del mismo proyecto. La abierta es '+target.revision+'.');
+ if(readCatalogVersions(raw).length)
+  throw new LocalFailure('CONFLICT','El proyecto ya tiene versiones locales. No se reemplazó ni mezcló ninguna.');
+ return next;
+}
 export const indexedCatalogs={
  read:(id:string)=>transact('readonly',(state,_,raw)=>
   state.projects.some(p=>p.id===id)?readCatalogVersions(raw):[],catalogKey(id)),
+ checkRestore:(id:string,verified:CatalogVersion[])=>
+  transact('readonly',(state,_,raw)=>{catalogRestoreDestination(state,id,raw,verified);},catalogKey(id)),
  restore:(id:string,verified:CatalogVersion[])=>transact('readwrite',(state,store,raw)=>{
-  const project=state.projects.find(p=>p.id===id);
-  const next=readCatalogVersions(verified);
-  if(!project||!next.length||next.some(row=>row.receipt.revision>project.revision))
-   throw new LocalFailure('INVALID','Abre una revisión del mismo proyecto que incluya las revisiones del respaldo.');
-  if(readCatalogVersions(raw).length)
-   throw new LocalFailure('CONFLICT','El proyecto ya tiene versiones locales. No se reemplazó ni mezcló ninguna.');
+  const next=catalogRestoreDestination(state,id,raw,verified);
   store.add(next,catalogKey(id));
   return next;
  },catalogKey(id)),

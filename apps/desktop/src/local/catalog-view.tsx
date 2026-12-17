@@ -59,6 +59,7 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
   try{
    if(file.size<1||file.size>maxCatalogBackupBytes)throw new LocalFailure('INVALID','El respaldo supera el tamaño permitido o está vacío.');
    const verified=await readCatalogBackup(new Uint8Array(await file.arrayBuffer()),project.id);
+   await indexedCatalogs.checkRestore(project.id,verified);
    setBackup(verified);
   }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo leer el respaldo.');}
   finally{setHistoryBusy(false);}
@@ -71,6 +72,9 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    setStatus('Historial del catálogo recuperado en este perfil.');setBackup(null);
   }catch(e){
    setHistoryError(e instanceof LocalFailure?e.message:'No se pudo recuperar el respaldo.');setBackup(null);
+   if(e instanceof LocalFailure&&e.code==='CONFLICT'){
+    try{setVersions(await indexedCatalogs.read(project.id));}catch{/* Keep the original conflict visible. */}
+   }
   }finally{setHistoryBusy(false);}
  }
  const source=catalogSource(project),prepared=snapshot&&catalogSource(snapshot);
@@ -141,7 +145,8 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    if(file)void inspectBackup(file);
   }}/>
   {backup&&<div>
-   <p>Respaldo verificado: {backup.length} {backup.length===1?'versión':'versiones'}. La recuperación no reemplaza un historial existente.</p>
+   <p>Respaldo verificado: {backup.length} {backup.length===1?'versión':'versiones'}. Se guardarán en este perfil sin reemplazar un historial existente.</p>
+   <ul>{backup.map(row=><li key={row.version}>Versión {row.version} · revisión {row.receipt.revision} · {row.products.length} {row.products.length===1?'producto':'productos'}</li>)}</ul>
    <button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void restoreBackup()}>Confirmar recuperación del historial</button>
    <button type="button" className="button" disabled={historyBusy} onClick={()=>setBackup(null)}>Descartar respaldo preparado</button>
   </div>}

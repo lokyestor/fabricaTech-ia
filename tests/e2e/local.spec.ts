@@ -943,59 +943,100 @@ test('guarda dos versiones del catálogo en el proyecto y recupera la primera co
  await expect(page.getByText('Versión 2 · revisión 1 · 1 producto · Última guardada')).toBeVisible();
 });
 
-test('el respaldo del catálogo recupera el mismo proyecto en otro perfil sin reemplazar versiones',async({page,browser},testInfo)=>{
+test('un respaldo de dos versiones exige identidad, revisión suficiente y una única recuperación',async({page,browser},testInfo)=>{
+ const requirement='Buscar productos por nombre';
  await page.goto('/#/local/crear');
  await fillBrief(page,'Catálogo portable');
- await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Buscar productos por nombre');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill(requirement);
  await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
- await page.getByRole('button',{name:'Revisar requisitos'}).click();
- await page.getByRole('dialog').getByRole('button',{name:/Confirmar 1 requisito/}).click();
- await page.getByRole('button',{name:'Revisar política local'}).click();
- await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
- await page.getByRole('button',{name:'Preparar catálogo web'}).click();
- await page.getByRole('dialog').getByRole('textbox',{name:'Productos, uno por línea'}).fill('Té verde');
- await page.getByRole('button',{name:'Guardar como nueva versión local'}).click();
- await expect(page.getByText('Versión guardada en este perfil.')).toBeVisible();
+ async function save(products:string){
+  await page.getByRole('button',{name:'Revisar requisitos'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/Confirmar 1 requisito/}).click();
+  await page.getByRole('button',{name:'Revisar política local'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+  await page.getByRole('button',{name:'Preparar catálogo web'}).click();
+  await page.getByRole('dialog').getByRole('textbox',{name:'Productos, uno por línea'}).fill(products);
+  await page.getByRole('button',{name:'Guardar como nueva versión local'}).click();
+  await expect(page.getByText('Versión guardada en este perfil.')).toBeVisible();
+ }
+ await save('Té verde');
+ await page.getByRole('button',{name:'Editar proyecto'}).click();
+ await page.getByRole('textbox',{name:'Nombre',exact:true}).fill('Catálogo portable revisado');
+ await page.getByRole('button',{name:'Guardar cambios'}).click();
+ await save('Café tostado');
  await page.getByText('Versiones guardadas del catálogo',{exact:true}).click();
  const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar respaldo del historial'}).click()]);
  const path=testInfo.outputPath('historial.json');
  await file.saveAs(path);
  const {data:{projectId}}=JSON.parse(await readFile(path,'utf8'));
- async function inspect(p:Page){
-  await p.getByLabel('Respaldo del historial del catálogo',{exact:true}).setInputFiles(path);
-  await expect(p.getByText('Respaldo verificado: 1 versión.',{exact:false})).toBeVisible();
-  await p.getByRole('button',{name:'Confirmar recuperación del historial'}).click();
- }
- await inspect(page);
+ const select=(p:Page)=>p.getByLabel('Respaldo del historial del catálogo',{exact:true}).setInputFiles(path);
+ const confirm=(p:Page)=>p.getByRole('button',{name:'Confirmar recuperación del historial'});
+ await select(page);
  await expect(page.getByRole('alert')).toContainText('No se reemplazó ni mezcló ninguna.');
- const context=await browser.newContext();
- try{
-  const clean=await context.newPage();
-  await clean.addInitScript((id:string)=>{
+ await expect(confirm(page)).toHaveCount(0);
+ async function openProfile(id:string,rev:number){
+  const context=await browser.newContext();
+  const p=await context.newPage();
+  await p.addInitScript(({sourceId,sourceRevision})=>{
    Object.defineProperty(window,'isTauri',{value:true});
    Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
     invoke:async(command:string)=>{
      if(command==='workspace_link_status'||command==='workspace_code_status')return false;
      if(command!=='workspace_open_project_folder')throw Error('Comando no esperado');
-     const sourceRevision=1,savedAt='2026-12-16T17:00:00.000Z';
-     const payload={schema:1,sourceId:id,sourceRevision,savedAt,
+     const savedAt='2026-12-16T17:00:00.000Z';
+     const payload={schema:1,sourceId,sourceRevision,savedAt,
       brief:{name:'Catálogo portable',idea:'Una aplicación de catálogo.',audience:'Una tienda de ejemplo.',requirements:'Buscar productos por nombre',platform:'Web'}};
      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
      const sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
-     return {latestRaw:JSON.stringify({kind:'fabricatech.project.snapshot',payload,sha256}),entries:[{revision:1,savedAt}],skipped:0};
+     return {latestRaw:JSON.stringify({kind:'fabricatech.project.snapshot',payload,sha256}),entries:[{revision:sourceRevision,savedAt}],skipped:0};
     }
    }});
-  },projectId);
-  await clean.goto('/#/local');
-  await clean.getByRole('button',{name:'Abrir proyecto desde carpeta'}).click();
-  await clean.getByRole('button',{name:'Elegir carpeta de proyecto'}).click();
-  await clean.getByRole('button',{name:'Abrir revisión verificada'}).click();
-  await clean.getByText('Versiones guardadas del catálogo',{exact:true}).click();
-  await expect(clean.getByText('Todavía no hay versiones del catálogo.')).toBeVisible();
-  await inspect(clean);
-  await expect(clean.getByText('Historial del catálogo recuperado en este perfil.')).toBeVisible();
-  await clean.reload();
-  await clean.getByText('Versiones guardadas del catálogo',{exact:true}).click();
-  await expect(clean.getByText('Versión 1 · revisión 1 · 1 producto · Última guardada')).toBeVisible();
- }finally{await context.close();}
+  },{sourceId:id,sourceRevision:rev});
+  await p.goto('/#/local');
+  await p.getByRole('button',{name:'Abrir proyecto desde carpeta'}).click();
+  await p.getByRole('button',{name:'Elegir carpeta de proyecto'}).click();
+  await p.getByRole('button',{name:'Abrir revisión verificada'}).click();
+  await p.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+  return {p,context};
+ }
+ const old=await openProfile(projectId,1);
+ try{
+  await select(old.p);
+  await expect(old.p.getByRole('alert')).toContainText('necesita la revisión 2');
+  await expect(confirm(old.p)).toHaveCount(0);
+  await expect(old.p.getByText('Todavía no hay versiones del catálogo.')).toBeVisible();
+ }finally{await old.context.close();}
+ const foreign=await openProfile('local-12345678-1234-1234-1234-123456789012',2);
+ try{
+  await select(foreign.p);
+  await expect(foreign.p.getByRole('alert')).toContainText('pertenece a otro proyecto');
+  await expect(confirm(foreign.p)).toHaveCount(0);
+ }finally{await foreign.context.close();}
+ const clean=await openProfile(projectId,2);
+ try{
+  const second=await clean.context.newPage();
+  await second.goto(clean.p.url());
+  await second.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+  await Promise.all([select(clean.p),select(second)]);
+  for(const p of [clean.p,second]){
+   await expect(p.getByText('Respaldo verificado: 2 versiones.',{exact:false})).toBeVisible();
+   await expect(confirm(p)).toBeEnabled();
+  }
+  await Promise.all([confirm(clean.p).click(),confirm(second).click()]);
+  await Promise.all([expect(confirm(clean.p)).toHaveCount(0),expect(confirm(second)).toHaveCount(0)]);
+  const outcomes=await Promise.all([clean.p,second].map(p=>p.locator('body').innerText()));
+  expect(outcomes.filter(t=>t.includes('Historial del catálogo recuperado en este perfil.'))).toHaveLength(1);
+  expect(outcomes.filter(t=>t.includes('No se reemplazó ni mezcló ninguna.'))).toHaveLength(1);
+  await clean.p.reload();
+  await clean.p.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+  await expect(clean.p.getByText('Versión 2 · revisión 2 · 1 producto · Última guardada')).toBeVisible();
+  for(const [n,text] of [[1,'Té verde'],[2,'Café tostado']] as const){
+   const [copy]=await Promise.all([clean.p.waitForEvent('download'),clean.p.getByRole('button',{name:'Descargar copia de la versión '+n}).click()]);
+   const zip=new ZipReader(new BlobReader(new Blob([new Uint8Array(await readFile((await copy.path())!))])));
+   try{
+    const html=(await zip.getEntries()).find((row):row is FileEntry=>!row.directory&&row.filename==='catalogo.html');
+    expect(await html!.getData(new TextWriter())).toContain('<li>'+text+'</li>');
+   }finally{await zip.close();}
+  }
+ }finally{await clean.context.close();}
 });
