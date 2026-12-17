@@ -1040,3 +1040,57 @@ test('un respaldo de dos versiones exige identidad, revisión suficiente y una �
   }
  }finally{await clean.context.close();}
 });
+
+test('el catálogo solo envía un respaldo a la carpeta vinculada por acción explícita',async({page})=>{
+ await page.addInitScript(()=>{
+  const calls:Record<string,unknown>[]=[];
+  Object.defineProperty(window,'catalogMirrorCalls',{value:calls});
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    if(command==='workspace_link_status'||command==='workspace_code_status')return false;
+    if(command!=='workspace_save_catalog_mirror')throw Error('Comando no esperado: '+command);
+    calls.push(args);
+    if(calls.length===1)throw 'Vincula la carpeta del proyecto en Estado y revisión antes de guardar el respaldo.';
+    if(calls.length===2)return null;
+    return calls.length===3;
+   }
+  }});
+ });
+ const calls=()=>page.evaluate(()=>(window as unknown as {catalogMirrorCalls:Record<string,unknown>[]}).catalogMirrorCalls);
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Inventario ficticio');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Buscar productos por nombre');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:/Confirmar 1 requisito/}).click();
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+ await page.getByRole('button',{name:'Preparar catálogo web'}).click();
+ await page.getByRole('dialog').getByRole('textbox',{name:'Productos, uno por línea'}).fill('Té & limón');
+ await page.getByRole('button',{name:'Guardar como nueva versión local'}).click();
+ await page.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+ expect(await calls()).toHaveLength(0);
+ const save=page.getByRole('button',{name:'Guardar respaldo en la carpeta vinculada'});
+ await save.click();
+ await expect(page.getByRole('alert')).toContainText('Vincula la carpeta');
+ await save.click();
+ await expect(save).toBeEnabled();
+ await expect(page.getByText('Respaldo guardado en', {exact:false})).toHaveCount(0);
+ await save.click();
+ await expect(page.getByText('Respaldo guardado en', {exact:false})).toBeVisible();
+ await save.click();
+ await expect(page.getByText('Ya existía el mismo respaldo.', {exact:false})).toBeVisible();
+ const received=await calls();
+ expect(received).toHaveLength(4);
+ for(const args of received){
+  expect(Object.keys(args).sort()).toEqual(['projectId','raw']);
+  const raw=String(args.raw);
+  const body=JSON.parse(raw);
+  expect(body.kind).toBe('fabricatech.catalog-history.v1');
+  expect(body.data.projectId).toBe(args.projectId);
+  expect(body.data.versions[0].products).toEqual(['Té & limón']);
+  expect(raw).not.toContain('policyReview');
+  expect(raw).not.toContain('<html');
+ }
+});

@@ -135,6 +135,36 @@ fn confirm_checkpoint(app: &AppHandle, title: &str, message: &str) -> bool {
 }
 
 #[tauri::command]
+async fn workspace_save_catalog_mirror(
+    app: AppHandle,
+    state: State<'_, FolderLinksLock>,
+    project_id: String,
+    raw: String,
+) -> Result<Option<bool>, String> {
+    if project_id.len() != 42 || raw.len() > fabricatech_workspace::catalog_mirror::LIMIT_BYTES {
+        return Err("El proyecto o el respaldo no son válidos.".into());
+    }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let destination = || folder_links::linked_catalog_root(&data, &project_id).map_err(|e| e.to_string());
+        let before = {
+            let _guard = lock.0.lock().map_err(|_| "No pude acceder a la carpeta vinculada.".to_string())?;
+            destination()?.ok_or_else(|| "Vincula la carpeta del proyecto en Estado y revisión antes de guardar el respaldo.".to_string())?
+        };
+        if !confirm_checkpoint(&app, "Guardar respaldo del catálogo", "Se guardarán los nombres y productos de las versiones en la carpeta vinculada a este proyecto. No se reemplazará ningún archivo ni se enviará nada por Internet desde FábricaTech.") {
+            return Ok(None);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude acceder a la carpeta vinculada.".to_string())?;
+        if destination()?.as_ref() != Some(&before) {
+            return Err("Cambió la carpeta vinculada. No se guardó el respaldo.".into());
+        }
+        fabricatech_workspace::catalog_mirror::save_catalog_mirror(&before, &project_id, &raw)
+            .map(Some).map_err(|e| e.to_string())
+    }).await.map_err(|_| "No se pudo guardar el respaldo en la carpeta del proyecto.".to_string())?
+}
+
+#[tauri::command]
 async fn workspace_create_checkpoint(app: AppHandle, state: State<'_, FolderLinksLock>, project_id: String) -> Result<Option<String>, String> {
     let lock = state.inner().clone();
     let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
@@ -218,7 +248,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(FolderLinksLock::default())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_save_catalog_mirror,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

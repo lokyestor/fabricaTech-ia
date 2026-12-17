@@ -14,7 +14,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const LIMIT: usize = 256 * 1024;
+pub const LIMIT_BYTES: usize = 256 * 1024;
 const MAX_VERSIONS: usize = 10;
 const MAX_REVISION: u64 = 9_007_199_254_740_991;
 const KIND: &str = "fabricatech.catalog-history.v1";
@@ -76,7 +76,7 @@ fn valid_receipt(r: &Receipt) -> bool {
 }
 
 fn inspect(raw: &str, project_id: &str) -> Result<(usize, u64, String), WorkspaceError> {
-    if raw.len() > LIMIT {
+    if raw.len() > LIMIT_BYTES {
         return Err(WorkspaceError::TooLarge);
     }
     let backup: Backup = serde_json::from_str(raw).map_err(|_| WorkspaceError::Invalid)?;
@@ -214,12 +214,12 @@ pub fn read_catalog_mirror(
     if redirected(&meta) || !meta.is_file() {
         return Err(WorkspaceError::Destination);
     }
-    if meta.len() > LIMIT as u64 {
+    if meta.len() > LIMIT_BYTES as u64 {
         return Err(WorkspaceError::TooLarge);
     }
     let mut bytes = Vec::new();
-    File::open(path)?.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > LIMIT {
+    File::open(path)?.take(LIMIT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT_BYTES {
         return Err(WorkspaceError::TooLarge);
     }
     let raw = String::from_utf8(bytes).map_err(|_| WorkspaceError::Invalid)?;
@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn rejects_invalid_payload_and_a_corrupted_or_misnamed_file() {
         let folder = Folder::linked();
-        assert!(matches!(save_catalog_mirror(&folder.0, ID, &" ".repeat(LIMIT + 1)), Err(WorkspaceError::TooLarge)));
+        assert!(matches!(save_catalog_mirror(&folder.0, ID, &" ".repeat(LIMIT_BYTES + 1)), Err(WorkspaceError::TooLarge)));
         assert!(matches!(save_catalog_mirror(&folder.0, ID, &POCKET.replace("Café", "Sopa")), Err(WorkspaceError::Integrity)));
         assert!(matches!(save_catalog_mirror(&folder.0, ID, &POCKET.replace("\"name\":", "\"html\":\"<p>no</p>\",\"name\":")), Err(WorkspaceError::Invalid)));
         assert!(!folder.copies().exists());
@@ -332,6 +332,24 @@ mod tests {
         assert!(matches!(results[usize::from(!a_won)], Ok(true)));
         assert_eq!(read_catalog_mirror(&folder.0, ID, 1).unwrap(), if a_won { POCKET } else { &other });
         assert_eq!(fs::read_dir(folder.copies()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn desktop_resolves_only_the_active_definition_link() {
+        use crate::folder_links::{activate, deactivate, linked_catalog_root};
+        let app = Folder::new();
+        let first = Folder::new();
+        let second = Folder::new();
+        assert!(linked_catalog_root(&app.0, ID).unwrap().is_none());
+        activate(&app.0, &first.0, ID, SNAPSHOT).unwrap();
+        let before = linked_catalog_root(&app.0, ID).unwrap().unwrap();
+        assert_eq!(before, fs::canonicalize(&first.0).unwrap());
+        activate(&app.0, &second.0, ID, SNAPSHOT).unwrap();
+        assert_ne!(linked_catalog_root(&app.0, ID).unwrap().as_ref(), Some(&before));
+        deactivate(&app.0, ID).unwrap();
+        assert!(linked_catalog_root(&app.0, ID).unwrap().is_none());
+        assert!(!first.copies().exists());
+        assert!(!second.copies().exists());
     }
 
     #[cfg(unix)]

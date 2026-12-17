@@ -120,6 +120,16 @@ pub fn save(data:&Path, id:&str, raw:&str)->Result<Option<bool>,WorkspaceError>{
     super::save_linked_revision(&root,raw).map(Some)
 }
 
+/// Resolve a catalog destination only from the app-local project link.
+pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, WorkspaceError> {
+    let Some(link) = load_link(data, id)? else { return Ok(None); };
+    let root = local_root(&link.root).map_err(|_| WorkspaceError::LinkedFolderUnavailable)?;
+    if root != link.root { return Err(WorkspaceError::LinkedFolderUnavailable); }
+    let folder = canonical_child(&root).map_err(|_| WorkspaceError::LinkedFolderUnavailable)?;
+    check_manifest(&folder.join(MANIFEST_NAME), id).map_err(|_| WorkspaceError::LinkedFolderUnavailable)?;
+    Ok(Some(root))
+}
+
 const WORKTREE_STORE: &str = "code-folders-v1";
 const CODE_MARKER: &str = "fabricatech-code-folder.json";
 

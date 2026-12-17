@@ -26,8 +26,9 @@ verificada y una definición guardada con revisión suficiente. Guarda un JSON
 por cantidad de versiones (hasta diez), sin sobrescribir: repetir la misma
 copia no crea otra, y una diferente con el mismo número se rechaza. El núcleo
 valida el esquema cerrado y la huella del respaldo; la interfaz debe seguir
-reconstruyendo el HTML y comprobando su propia huella al importar. Aún no se
-ofrece como acción del escritorio ni se guarda automáticamente.
+reconstruyendo el HTML y comprobando su propia huella al importar. En escritorio se ofrece como acción explícita en Versiones guardadas del catálogo,
+con confirmación y sin guardado automático. La importación se realiza
+seleccionando el JSON; no hay selector directo de copias en la carpeta.
 
 Orden inmediato: cerrar normalización y controles de requisitos;
 terminar el ciclo de workspace y su recuperación; fortalecer la primera

@@ -1,0 +1,2 @@
+# Generated backups are tested byte for byte on all platforms.
+tests/fixtures/catalog-mirror-*.json text eol=lf

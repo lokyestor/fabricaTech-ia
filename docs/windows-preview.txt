@@ -87,3 +87,14 @@ PRUEBA OPCIONAL: RESPALDAR EL HISTORIAL DEL CATALOGO
   y verifica su ZIP. Repetir la importacion no debe sobrescribir lo guardado.
 
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.
+
+Respaldo del catálogo en carpeta vinculada:
+- Con datos ficticios y un proyecto Web, vincula la carpeta de revisiones en
+  Estado y revisión. Prepara el catálogo y guarda al menos una versión local.
+- En Versiones guardadas del catálogo, elige Guardar respaldo en la carpeta
+  vinculada. Cancela una vez; no debe escribirse nada. Repite y confirma.
+- Comprueba que aparezca .assembler/respaldos-catalogo/historial-01.json
+  si guardaste una versión. Repite: el archivo debe quedar intacto.
+- Para importar esa copia, selecciona el JSON desde el mismo proyecto en un
+  perfil sin historial y confirma tras verificar la vista previa. La descarga
+  de una versión recuperada debe contener solo los productos ficticios.

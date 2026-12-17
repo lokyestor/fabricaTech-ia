@@ -7,6 +7,7 @@ import {createCatalogReceipt,type CatalogReceipt} from './catalog-receipt';
 import {makeCatalogBackup,maxCatalogBackupBytes,readCatalogBackup} from './catalog-backup';
 import {makeCatalogPackage} from './catalog-package';
 import {CatalogIntegrity} from './catalog-integrity-view';
+import {desktopHost,saveNativeCatalogMirror} from './native';
 import {sha256Hex} from './reference-package';
 import {catalogProducts,catalogRequirement,catalogSource,renderCatalogPage} from './catalog-recipe';
 
@@ -51,6 +52,18 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    downloadLocal(new Blob([bytes],{type:'application/json'}),'historial-catalogo.json');
    setStatus('Descarga solicitada para el respaldo del historial.');
   }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo crear el respaldo.');}
+  finally{setHistoryBusy(false);}
+ }
+ async function mirrorBackup(){
+  if(historyBusy||busy)return;
+  setHistoryBusy(true);setHistoryError('');setStatus('');
+  try{
+   const latest=await indexedCatalogs.read(project.id);setVersions(latest);
+   const bytes=await makeCatalogBackup(project.id,latest);
+   const result=await saveNativeCatalogMirror(project.id,new TextDecoder().decode(bytes));
+   if(result===true)setStatus('Respaldo guardado en .assembler/respaldos-catalogo de la carpeta del proyecto.');
+   if(result===false)setStatus('Ya existía el mismo respaldo. No se reemplazó ningún archivo.');
+  }catch(e){setHistoryError(e instanceof LocalFailure?e.message:typeof e==='string'?e:'No se pudo guardar el respaldo en la carpeta del proyecto.');}
   finally{setHistoryBusy(false);}
  }
  async function inspectBackup(file:File){
@@ -138,6 +151,7 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    <button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void recover(row.version)}>Descargar copia de la versión {row.version}</button>
   </li>)}</ol>}
   {!!versions.length&&<button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void exportBackup()}>Descargar respaldo del historial</button>}
+  {!!versions.length&&desktopHost()&&<button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void mirrorBackup()}>Guardar respaldo en la carpeta vinculada</button>}
   <p>El respaldo contiene nombres y productos. Guárdalo como archivo privado. Para recuperarlo, abre el mismo proyecto en otro perfil, sin versiones locales.</p>
   <label htmlFor="catalog-history-backup">Respaldo del historial del catálogo</label>
   <input id="catalog-history-backup" type="file" accept=".json,application/json" disabled={historyBusy||busy} onChange={e=>{
