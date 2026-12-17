@@ -1292,3 +1292,39 @@ test('compara una copia por sus definiciones, aunque el número de revisión coi
  expect(compares).toHaveLength(4);
  expect(compares.every(args=>Object.keys(args).join(',')==='projectId'&&args.projectId===compares[0].projectId)).toBe(true);
 });
+
+test('cambiar la carpeta vinculada usa otro flujo y no guarda si se cancela o falla',async({page})=>{
+ await page.addInitScript(()=>{
+  const calls:Record<string,unknown>[]=[];
+  Object.defineProperty(window,'relinkCalls',{value:calls});
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    if(command==='workspace_link_status')return true;
+    if(command==='workspace_code_status')return false;
+    if(command!=='workspace_relink_definition_folder')throw Error('Se intentó activar o guardar por otra vía.');
+    calls.push(args);
+    if(calls.length===1)return null;
+    if(calls.length===2)throw 'No se cambió el vínculo. Los respaldos de catálogo no coinciden.';
+    return true;
+   }
+  }});
+ });
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Proyecto ficticio para cambiar de carpeta');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Cambiar carpeta de revisiones'}).click();
+ const dialog=page.getByRole('dialog',{name:'Cambiar carpeta vinculada'});
+ const choose=dialog.getByRole('button',{name:'Elegir una copia existente'});
+ await choose.click();
+ await expect(choose).toBeEnabled();
+ await expect(dialog.getByRole('alert')).toHaveCount(0);
+ await choose.click();
+ await expect(dialog.getByRole('alert')).toContainText('Los respaldos de catálogo no coinciden');
+ await choose.click();
+ await expect(dialog).toHaveCount(0);
+ await expect(page.getByText('Las próximas revisiones se guardarán en la nueva carpeta.')).toBeVisible();
+ const calls=await page.evaluate(()=>(window as unknown as {relinkCalls:Record<string,unknown>[]}).relinkCalls);
+ expect(calls).toHaveLength(3);
+ expect(calls.every(args=>Object.keys(args).join(',')==='projectId'&&args.projectId===calls[0].projectId)).toBe(true);
+});

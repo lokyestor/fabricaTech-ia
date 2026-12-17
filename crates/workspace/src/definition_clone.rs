@@ -138,6 +138,19 @@ fn selected_copy_root(data: &Path, source: &Path, selected: &Path) -> Result<Pat
 pub(super) fn compare_saved(
     data: &Path, id: &str, selected: &Path,
 ) -> Result<DefinitionCopyComparison, WorkspaceError> {
+    Ok(compare(data, id, selected)?.summary)
+}
+
+// Keep actual inventories local; a status of “identical” is not a content seal.
+struct Comparison {
+    source: PathBuf,
+    destination: PathBuf,
+    definition_sha256: String,
+    original_catalogs: Option<Vec<(usize, String)>>,
+    summary: DefinitionCopyComparison,
+}
+
+fn compare(data: &Path, id: &str, selected: &Path) -> Result<Comparison, WorkspaceError> {
     let source = folder_links::linked_catalog_root(data, id)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
     let copy = selected_copy_root(data, &source, selected)?;
     let read = |root: &Path| inventory(root, id, u64::MAX, |_, _| {});
@@ -150,7 +163,7 @@ pub(super) fn compare_saved(
     };
     let catalogs = read_catalogs();
     let stable_catalogs = catalogs.filter(|first| read_catalogs().as_ref() == Some(first));
-    let catalog_status = match stable_catalogs {
+    let catalog_status = match stable_catalogs.as_ref() {
         Some((a, b)) if a.is_empty() && b.is_empty() => CatalogCopyStatus::Absent,
         Some((a, b)) if a == b => CatalogCopyStatus::Identical,
         Some(_) => CatalogCopyStatus::Different,
@@ -162,14 +175,58 @@ pub(super) fn compare_saved(
     {
         return Err(WorkspaceError::Integrity);
     }
-    Ok(DefinitionCopyComparison {
+    let summary = DefinitionCopyComparison {
         matches: original.inventory_sha256 == candidate.inventory_sha256,
         linked_revision: original.latest_revision,
         copy_revision: candidate.latest_revision,
         linked_revisions: original.revision_count,
         copy_revisions: candidate.revision_count,
         catalog_status,
+    };
+    Ok(Comparison {
+        source, destination: copy, definition_sha256: original.inventory_sha256,
+        original_catalogs: stable_catalogs.map(|(original, _)| original), summary,
     })
+}
+
+/// A native-only, single-use confirmation context. Binds the actual contents
+/// and both paths, not just matching revision counts or a successful verdict.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DefinitionRelinkApproval {
+    store: PathBuf,
+    project_id: String,
+    source: PathBuf,
+    destination: PathBuf,
+    definition_sha256: String,
+    catalogs: Vec<(usize, String)>,
+    latest_revision: u64,
+}
+
+impl DefinitionRelinkApproval {
+    pub fn source(&self) -> &Path { &self.source }
+    pub fn destination(&self) -> &Path { &self.destination }
+    pub fn latest_revision(&self) -> u64 { self.latest_revision }
+    pub fn catalog_backup_count(&self) -> usize { self.catalogs.len() }
+}
+
+pub(super) fn inspect_relink(
+    data: &Path, store: &Path, id: &str, selected: &Path,
+) -> Result<DefinitionRelinkApproval, WorkspaceError> {
+    let verified = compare(data, id, selected)?;
+    if !verified.summary.matches { return Err(WorkspaceError::RelinkDefinitionMismatch); }
+    if !matches!(verified.summary.catalog_status, CatalogCopyStatus::Absent | CatalogCopyStatus::Identical) {
+        return Err(WorkspaceError::RelinkCatalogMismatch);
+    }
+    Ok(DefinitionRelinkApproval {
+        store: store.into(), project_id: id.into(), source: verified.source, destination: verified.destination,
+        definition_sha256: verified.definition_sha256,
+        catalogs: verified.original_catalogs.ok_or(WorkspaceError::RelinkCatalogMismatch)?,
+        latest_revision: verified.summary.linked_revision,
+    })
+}
+
+pub(super) fn approved_project_and_store(approval: &DefinitionRelinkApproval) -> (&str, &Path) {
+    (&approval.project_id, &approval.store)
 }
 
 fn inventory(

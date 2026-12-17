@@ -35,6 +35,11 @@ export async function linkNativeFolder(project:LocalProject){
  const raw=await makeSnapshot(project,new Date().toISOString());
  return invoke<boolean|null>('workspace_link_folder',{projectId:project.id,raw});
 }
+export async function relinkNativeDefinitionFolder(projectId:string){
+ const result=await invoke<unknown>('workspace_relink_definition_folder',{projectId});
+ if(result!==true&&result!==null)throw new LocalFailure('INVALID','No pude verificar el cambio de carpeta.');
+ return result;
+}
 export async function saveLinkedRevision(project:LocalProject){
  const raw=await makeSnapshot(project,new Date().toISOString());
  return invoke<boolean|null>('workspace_save_linked_revision',{projectId:project.id,raw});

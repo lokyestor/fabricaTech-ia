@@ -153,3 +153,10 @@ Copia de las definiciones:
 - Verifica también el apartado de respaldos del catálogo. Si el original
   tiene respaldos de catálogo y la copia de definiciones no, debe
   distinguir esa diferencia aunque las definiciones sí coincidan.
+- Con una copia vigente y el mismo conjunto de respaldos de catálogo,
+  prueba Cambiar carpeta de revisiones. Cancela la confirmación y
+  comprueba que la carpeta vinculada no cambió. Repite y confirma.
+  La siguiente revisión debe quedar en la copia y no en el original.
+- Si las definiciones difieren o falta algún respaldo de catálogo,
+  el cambio debe rechazarse antes de que se muestre la confirmación.
+  Ambas carpetas y el vínculo de código deben mantenerse intactos.

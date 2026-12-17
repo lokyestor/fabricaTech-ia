@@ -80,8 +80,15 @@ async fn workspace_link_folder(app: AppHandle, state: State<'_, FolderLinksLock>
     tauri::async_runtime::spawn_blocking(move || {
         let Some(folder)=app.dialog().file().set_title("Elige dónde guardar las revisiones de este proyecto").blocking_pick_folder() else { return Ok(None); };
         let path=folder.into_path().map_err(|_|"Elige una carpeta local.".to_string())?;
+        let ensure_unlinked = || {
+            if folder_links::has_folder_link(&data, &project_id).map_err(|e| e.to_string())? {
+                return Err("Ya hay una carpeta vinculada. Usa Cambiar carpeta de revisiones para conservar el historial.".to_string());
+            }
+            Ok(())
+        };
         let destination = {
             let _guard = lock.0.lock().map_err(|_| "No se pudo comprobar la carpeta de revisiones.".to_string())?;
+            ensure_unlinked()?;
             folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())?
         };
         if !confirm_definition_write(&app, &destination, "Confirmar carpeta de revisiones",
@@ -89,12 +96,46 @@ async fn workspace_link_folder(app: AppHandle, state: State<'_, FolderLinksLock>
             return Ok(None);
         }
         let _guard=lock.0.lock().map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?;
+        ensure_unlinked()?;
         if folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())? != destination {
             return Err("Cambió la carpeta seleccionada. No se activó el guardado.".into());
         }
         folder_links::activate(&data,&path,&project_id,&raw).map_err(|e|e.to_string())?;
         Ok(Some(true))
     }).await.map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?
+}
+
+#[tauri::command]
+async fn workspace_relink_definition_folder(
+    app: AppHandle,
+    state: State<'_, FolderLinksLock>,
+    project_id: String,
+) -> Result<Option<bool>, String> {
+    if project_id.len() != 42 { return Err("El identificador del proyecto no es válido.".into()); }
+    let lock = state.inner().clone();
+    let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = app.dialog().file()
+            .set_title("Elige una copia existente para las próximas revisiones")
+            .blocking_pick_folder()
+        else { return Ok(None); };
+        let selected = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
+        let approved = {
+            let _guard = lock.0.lock().map_err(|_| "No pude comprobar la carpeta vinculada.".to_string())?;
+            folder_links::inspect_definition_relink(&data, &project_id, &selected)
+                .map_err(|e| e.to_string())?
+        };
+        let message = format!(
+            "Carpeta actual:\n{}\n\nCarpeta que se usará en adelante:\n{}\n\nCoinciden las definiciones guardadas (última revisión: {}) y los respaldos del catálogo en disco ({}). Solo cambiará el vínculo. No se moverán archivos ni se cambiará la carpeta del código.",
+            approved.source().display(), approved.destination().display(), approved.latest_revision(), approved.catalog_backup_count(),
+        );
+        if !confirm_checkpoint(&app, "Confirmar cambio de carpeta vinculada", &message) {
+            return Ok(None);
+        }
+        let _guard = lock.0.lock().map_err(|_| "No pude cambiar la carpeta vinculada.".to_string())?;
+        folder_links::apply_definition_relink(&data, &selected, approved).map_err(|e| e.to_string())?;
+        Ok(Some(true))
+    }).await.map_err(|_| "No se pudo cambiar la carpeta vinculada.".to_string())?
 }
 
 #[tauri::command]
@@ -390,7 +431,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(FolderLinksLock::default())
-        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_save_catalog_mirror,workspace_read_catalog_mirror,workspace_preview_definition_clone,workspace_save_definition_clone,workspace_compare_definition_copy,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
+        .invoke_handler(tauri::generate_handler![workspace_save_snapshot, workspace_open_snapshot, workspace_prepare_folder, workspace_open_project_folder, workspace_link_folder, workspace_relink_definition_folder, workspace_link_status, workspace_unlink_folder, workspace_save_linked_revision,workspace_save_catalog_mirror,workspace_read_catalog_mirror,workspace_preview_definition_clone,workspace_save_definition_clone,workspace_compare_definition_copy,workspace_code_status,workspace_create_code_folder,workspace_inspect_checkpoint,workspace_create_checkpoint,workspace_recover_checkpoint,workspace_list_web_versions,workspace_save_web_version,workspace_recover_web_version])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar FábricaTech");
 }

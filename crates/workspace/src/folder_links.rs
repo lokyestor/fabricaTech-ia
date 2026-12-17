@@ -214,7 +214,7 @@ pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, Wor
     Ok(Some(root))
 }
 
-pub use crate::definition_clone::{DefinitionCloneApproval, DefinitionClonePlan, DefinitionCopyComparison, StagedDefinitionClone};
+pub use crate::definition_clone::{DefinitionCloneApproval, DefinitionClonePlan, DefinitionCopyComparison, DefinitionRelinkApproval, StagedDefinitionClone};
 
 /// Preview only. Source is the current verified definition link, and the
 /// destination must come from the native chooser. No file is copied or linked.
@@ -255,6 +255,56 @@ pub fn compare_saved_definition_copy(
     data: &Path, id: &str, selected: &Path,
 ) -> Result<DefinitionCopyComparison, WorkspaceError> {
     super::definition_clone::compare_saved(data, id, selected)
+}
+
+/// Prepare the native confirmation without modifying the link or folders.
+pub fn inspect_definition_relink(
+    data: &Path, id: &str, selected: &Path,
+) -> Result<DefinitionRelinkApproval, WorkspaceError> {
+    let store = store_dir(data, false)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
+    super::definition_clone::inspect_relink(data, &store, id, selected)
+}
+
+/// Call only after native confirmation of both canonical paths. The caller
+/// must serialize link changes and automatic saves across its app windows.
+/// Neither project folder is written. Only the profile link is replaced.
+pub fn apply_definition_relink(
+    data: &Path, selected: &Path, approved: DefinitionRelinkApproval,
+) -> Result<(), WorkspaceError> {
+    apply_relink_with(data, selected, approved, || {})
+}
+
+fn apply_relink_with(
+    data: &Path, selected: &Path, approved: DefinitionRelinkApproval, before_publish: impl FnOnce(),
+) -> Result<(), WorkspaceError> {
+    let (id, approved_store) = super::definition_clone::approved_project_and_store(&approved);
+    let store = store_dir(data, false)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
+    if store != approved_store { return Err(WorkspaceError::RelinkApprovalExpired); }
+    let record = serde_json::to_vec(&FolderLink {
+        schema: 1, project_id: id.into(), root: approved.destination().into(),
+    }).map_err(|_| WorkspaceError::Invalid)?;
+    if record.len() > MAX_RECORD { return Err(WorkspaceError::Invalid); }
+    let temp = store.join(format!(".pending-relink-{}", Uuid::new_v4()));
+    let mut file = OpenOptions::new().create_new(true).write(true).open(&temp)?;
+    let result = (|| {
+        file.write_all(&record)?;
+        file.sync_all()?;
+        drop(file);
+        before_publish();
+        if inspect_definition_relink(data, id, selected)? != approved
+            || store_dir(data, false)?.as_deref() != Some(&store)
+        {
+            return Err(WorkspaceError::RelinkApprovalExpired);
+        }
+        let path = link_path(&store, id);
+        if read_link(&path, id)?.as_ref().map(|link| link.root.as_path()) != Some(approved.source()) {
+            return Err(WorkspaceError::RelinkApprovalExpired);
+        }
+        fs::rename(&temp, &path)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(temp);
+    result
 }
 
 const WORKTREE_STORE: &str = "code-folders-v1";
@@ -484,6 +534,94 @@ mod code_tests {
         }
     }
     impl Drop for Scratch {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+
+    const RELOCATE_RAW: &str = include_str!("../../../tests/fixtures/native-snapshot.json");
+
+    fn copy_definitions(data: &Path, target: &Path) {
+        fs::create_dir(target).unwrap();
+        let plan = plan_linked_definition_clone(data, A, target).unwrap();
+        let staged = stage_linked_definition_clone(data, A, target, &plan.inventory_sha256).unwrap();
+        publish_staged_definition_clone(data, staged).unwrap();
+    }
+
+    #[test]
+    fn relink_preserves_both_folders_and_routes_new_revisions_to_verified_copy() {
+        let dir = Scratch::new();
+        let data = dir.0.join("profile");
+        let original = dir.0.join("original");
+        let copy = dir.0.join("copy");
+        fs::create_dir(&original).unwrap();
+        activate(&data, &original, A, RELOCATE_RAW).unwrap();
+        create_code_folder(&data, &dir.0, A).unwrap();
+        let code_root = checked_code_source(&data, A).unwrap();
+        copy_definitions(&data, &copy);
+        let catalog = include_str!("../../../tests/fixtures/catalog-mirror-1.json");
+        crate::catalog_mirror::save_catalog_mirror(&original, A, catalog).unwrap();
+        assert!(matches!(inspect_definition_relink(&data, A, &copy), Err(WorkspaceError::RelinkCatalogMismatch)));
+        crate::catalog_mirror::save_catalog_mirror(&copy, A, catalog).unwrap();
+        let approved = inspect_definition_relink(&data, A, &copy).unwrap();
+        assert_eq!(approved.source(), fs::canonicalize(&original).unwrap());
+        assert_eq!(approved.destination(), fs::canonicalize(&copy).unwrap());
+        assert_eq!(approved.latest_revision(), 4);
+        assert_eq!(approved.catalog_backup_count(), 1);
+        assert_eq!(linked_catalog_root(&data, A).unwrap().as_deref(), Some(approved.source()));
+        let before = |p: &Path| {
+            let folder = p.join(".assembler");
+            ["revision-0000000000000004.json", MANIFEST_NAME, "respaldos-catalogo/historial-01.json"]
+                .map(|name| fs::read(folder.join(name)).unwrap())
+        };
+        let original_bytes = before(&original);
+        let copy_bytes = before(&copy);
+        apply_definition_relink(&data, &copy, approved).unwrap();
+        assert_eq!(linked_catalog_root(&data, A).unwrap(), Some(fs::canonicalize(&copy).unwrap()));
+        assert_eq!(before(&original), original_bytes);
+        assert_eq!(before(&copy), copy_bytes);
+        assert_eq!(checked_code_source(&data, A).unwrap(), code_root);
+        let next = web_snapshot(A, 5, "Edición guardada después del cambio");
+        assert_eq!(save(&data, A, &next).unwrap(), Some(true));
+        assert!(!original.join(".assembler/revision-0000000000000005.json").exists());
+        assert_eq!(crate::open_project_folder(&copy).unwrap().latest_raw, next);
+        assert_eq!(crate::open_project_folder(&original).unwrap().latest_raw, RELOCATE_RAW);
+        assert_eq!(fs::read_dir(store_dir(&data, false).unwrap().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn relink_rejects_another_copy_and_even_identical_later_changes_after_confirmation() {
+        let dir = Scratch::new();
+        let data = dir.0.join("profile");
+        let original = dir.0.join("original");
+        let copy = dir.0.join("copy");
+        let wrong = dir.0.join("equivalent-copy");
+        fs::create_dir(&original).unwrap();
+        activate(&data, &original, A, RELOCATE_RAW).unwrap();
+        copy_definitions(&data, &copy);
+        copy_definitions(&data, &wrong);
+        let store = store_dir(&data, false).unwrap().unwrap();
+        let before = fs::read(link_path(&store, A)).unwrap();
+        let prepared = inspect_definition_relink(&data, A, &copy).unwrap();
+        assert!(matches!(apply_definition_relink(&data, &wrong, prepared), Err(WorkspaceError::RelinkApprovalExpired)));
+        assert_eq!(fs::read(link_path(&store, A)).unwrap(), before);
+
+        let prepared = inspect_definition_relink(&data, A, &copy).unwrap();
+        let next = web_snapshot(A, 5, "Actualización en las dos carpetas");
+        let result = apply_relink_with(&data, &copy, prepared, || {
+            assert_eq!(save(&data, A, &next).unwrap(), Some(true));
+            assert!(crate::save_linked_revision(&copy, &next).unwrap());
+        });
+        assert!(matches!(result, Err(WorkspaceError::RelinkApprovalExpired)));
+        assert_eq!(fs::read(link_path(&store, A)).unwrap(), before);
+        assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
+        let prepared = inspect_definition_relink(&data, A, &copy).unwrap();
+        let result = apply_relink_with(&data, &copy, prepared, || {
+            let catalog = include_str!("../../../tests/fixtures/catalog-mirror-1.json");
+            crate::catalog_mirror::save_catalog_mirror(&original, A, catalog).unwrap();
+            crate::catalog_mirror::save_catalog_mirror(&copy, A, catalog).unwrap();
+        });
+        assert!(matches!(result, Err(WorkspaceError::RelinkApprovalExpired)));
+        assert_eq!(fs::read(link_path(&store, A)).unwrap(), before);
+        assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
+        assert!(matches!(inspect_definition_relink(&data, A, &wrong), Err(WorkspaceError::RelinkDefinitionMismatch)));
+    }
 
     #[test]
     fn manual_backup_and_identification_keep_files_and_do_not_activate_a_link() {

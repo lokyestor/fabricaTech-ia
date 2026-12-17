@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {Modal,Notice} from '../components';
 import {LocalFailure,type HistoryEntry,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
-import {desktopHost,prepareNativeFolder,inspectNativeFolder,nativeFolderLinked,unlinkNativeFolder,linkNativeFolder,saveLinkedRevision} from './native';
+import {desktopHost,prepareNativeFolder,inspectNativeFolder,nativeFolderLinked,unlinkNativeFolder,linkNativeFolder,relinkNativeDefinitionFolder,saveLinkedRevision} from './native';
 
 export function ProjectFolder({project}:{project:LocalProject}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[note,setNote]=useState(''),[error,setError]=useState('');
@@ -83,9 +83,11 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
  async function link(){
   setBusy(true);setLinkError('');
   try{
-   if(await linkNativeFolder(project)!==null){
+   const changing=linked===true;
+   const result=changing?await relinkNativeDefinitionFolder(project.id):await linkNativeFolder(project);
+   if(result!==null){
     setLinked(true);setConfirm(false);
-    onNote({text:'Guardado en carpeta activo. Se comprobó la revisión actual.'});
+    onNote({text:changing?'Las próximas revisiones se guardarán en la nueva carpeta. La anterior sigue intacta.':'Guardado en carpeta activo. Se comprobó la revisión actual.'});
    }
   }catch(e){setLinkError(explanation(e,'No pude activar el guardado en la carpeta.'));}
   finally{setBusy(false);}
@@ -116,10 +118,12 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
  {linked&&note?.error&&<button type="button" className="button" disabled={busy} onClick={()=>void retry()}>Reintentar copia en carpeta</button>}
  </div>
  {note&&<Notice error={note.error}>{note.text}</Notice>}
- {confirm&&<Modal title="Activar guardado de revisiones en carpeta" close={()=>{if(!busy)setConfirm(false);}}>
+ {confirm&&<Modal title={linked?'Cambiar carpeta vinculada':'Activar guardado de revisiones en carpeta'} close={()=>{if(!busy)setConfirm(false);}}>
+ {linked?<><p>Elige una copia guardada. Para cambiar el vínculo, las definiciones y los respaldos del catálogo en disco deben coincidir con la carpeta actual.</p>
+ <p>Antes de confirmar se muestran las dos carpetas. No se moverán archivos ni se cambiará la carpeta del código.</p></>:<>
  <p>Después de elegir la carpeta, podrás revisar la ruta y confirmar antes de guardar la revisión actual. La app recuerda tu elección en este equipo. Cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
- <p>Si una copia falla, la edición permanece guardada en la app y se muestra un aviso. No se guardan borradores ni cambios sin confirmar.</p>
+ <p>Si una copia falla, la edición permanece guardada en la app y se muestra un aviso. No se guardan borradores ni cambios sin confirmar.</p></>}
  {linkError&&<Notice error>{linkError}</Notice>}
- <button type="button" className="button primary" disabled={busy} onClick={()=>void link()}>{busy?'Comprobando carpeta…':'Elegir carpeta para revisiones'}</button>
+ <button type="button" className="button primary" disabled={busy} onClick={()=>void link()}>{busy?'Comprobando carpeta…':linked?'Elegir una copia existente':'Elegir carpeta para revisiones'}</button>
  </Modal>}</div>;
 }
