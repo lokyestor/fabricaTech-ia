@@ -118,3 +118,11 @@ export async function saveNativeDefinitionClone(projectId:string,inventorySha256
 export async function compareNativeDefinitionCopy(projectId:string){
  return parseDefinitionCopyComparison(await invoke<unknown>('workspace_compare_definition_copy',{projectId}));
 }
+
+export async function copyLinkedCatalogBackups(projectId:string){
+ const result=await invoke<unknown>('workspace_copy_catalog_backups',{projectId});
+ if(result===null)return null;
+ if(typeof result!=='number'||!Number.isSafeInteger(result)||result<1||result>10)
+  throw new LocalFailure('INVALID','No pude comprobar cuántos respaldos se copiaron.');
+ return result;
+}

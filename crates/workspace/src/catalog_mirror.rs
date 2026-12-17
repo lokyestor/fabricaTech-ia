@@ -18,7 +18,9 @@ pub const LIMIT_BYTES: usize = 256 * 1024;
 const MAX_VERSIONS: usize = 10;
 const MAX_REVISION: u64 = 9_007_199_254_740_991;
 const KIND: &str = "fabricatech.catalog-history.v1";
-const DIRECTORY: &str = "respaldos-catalogo";
+pub(super) const DIRECTORY: &str = "respaldos-catalogo";
+// Sort after the published names so rollback removes owned backups first.
+pub(super) const COPY_PENDING: &str = "z-copia-catalogo-pendiente";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -139,16 +141,21 @@ fn linked(root: &Path, project_id: &str, revision: u64) -> Result<PathBuf, Works
     Ok(folder)
 }
 
-fn directory(folder: &Path) -> Result<PathBuf, WorkspaceError> {
+pub(super) fn directory(folder: &Path) -> Result<PathBuf, WorkspaceError> {
     let path = folder.join(DIRECTORY);
     let meta = fs::symlink_metadata(&path)?;
     if redirected(&meta) || !meta.is_dir() || fs::canonicalize(&path)?.parent() != Some(folder) {
         return Err(WorkspaceError::Destination);
     }
+    match fs::symlink_metadata(path.join(COPY_PENDING)) {
+        Ok(_) => return Err(WorkspaceError::Integrity),
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     Ok(path)
 }
 
-fn name(count: usize) -> String {
+pub(super) fn name(count: usize) -> String {
     format!("historial-{count:02}.json")
 }
 
@@ -243,7 +250,7 @@ pub(super) fn inventory_catalog_mirrors(
     Ok(slots)
 }
 
-fn read_verified_slot(dir: &Path, project_id: &str, count: usize) -> Result<(String, u64, String), WorkspaceError> {
+pub(super) fn read_verified_slot(dir: &Path, project_id: &str, count: usize) -> Result<(String, u64, String), WorkspaceError> {
     let path = dir.join(name(count));
     let meta = fs::symlink_metadata(&path)?;
     if redirected(&meta) || !meta.is_file() {

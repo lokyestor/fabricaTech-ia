@@ -1328,3 +1328,48 @@ test('cambiar la carpeta vinculada usa otro flujo y no guarda si se cancela o fa
  expect(calls).toHaveLength(3);
  expect(calls.every(args=>Object.keys(args).join(',')==='projectId'&&args.projectId===calls[0].projectId)).toBe(true);
 });
+
+test('copia el catálogo por separado y solo después de comprobar las definiciones',async({page})=>{
+ await page.addInitScript(()=>{
+  const writes:Record<string,unknown>[]=[];
+  Object.defineProperty(window,'catalogCopyCalls',{value:writes});
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    if(command==='workspace_link_status')return true;
+    if(command==='workspace_code_status')return false;
+    if(command==='workspace_compare_definition_copy')return {
+     matches:true,linkedRevision:5,copyRevision:5,linkedRevisions:2,copyRevisions:2,
+     catalogStatus:writes.length===3?'identical':'different',
+    };
+    if(command!=='workspace_copy_catalog_backups')throw Error('No se esperaba cambiar el vínculo.');
+    writes.push(args);
+    if(writes.length===1)return null;
+    if(writes.length===2)throw 'La copia ya tiene una carpeta de respaldos de catálogo.';
+    return 2;
+   }
+  }});
+ });
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Proyecto ficticio y sus respaldos');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Comprobar una copia guardada'}).click();
+ const dialog=page.getByRole('dialog',{name:'Comparar copia con carpeta vinculada'});
+ const choose=dialog.getByRole('button',{name:'Elegir copia para comparar'});
+ const copy=dialog.getByRole('button',{name:'Copiar respaldos del catálogo'});
+ await expect(copy).toHaveCount(0);
+ await choose.click();
+ await copy.click();
+ await expect(copy).toBeEnabled();
+ await expect(dialog.getByRole('status')).toContainText('Las definiciones de la copia coinciden.');
+ await copy.click();
+ await expect(dialog.getByRole('alert')).toContainText('La copia ya tiene una carpeta de respaldos de catálogo');
+ await copy.click();
+ await expect(dialog.getByRole('status')).toContainText('Respaldos copiados y verificados: 2.');
+ await expect(copy).toHaveCount(0);
+ await choose.click();
+ await expect(dialog.getByRole('status')).toContainText('Los respaldos de catálogo en las dos carpetas coinciden.');
+ const writes=await page.evaluate(()=>(window as unknown as {catalogCopyCalls:Record<string,unknown>[]}).catalogCopyCalls);
+ expect(writes).toHaveLength(3);
+ expect(writes.every(args=>Object.keys(args).join(',')==='projectId'&&args.projectId===writes[0].projectId)).toBe(true);
+});

@@ -160,3 +160,8 @@ Copia de las definiciones:
 - Si las definiciones difieren o falta algún respaldo de catálogo,
   el cambio debe rechazarse antes de que se muestre la confirmación.
   Ambas carpetas y el vínculo de código deben mantenerse intactos.
+- Si coinciden las definiciones pero faltan los respaldos del catálogo,
+  usa Copiar respaldos del catálogo en la comparación. Cancela primero
+  y verifica que no se creó la carpeta de respaldos. Confirma luego:
+  ambas carpetas deben coincidir al volver a comparar. Una segunda
+  copia sobre la misma carpeta no puede sobrescribir ni mezclar.

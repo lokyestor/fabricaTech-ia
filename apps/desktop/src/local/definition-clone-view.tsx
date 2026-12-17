@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Modal,Notice} from '../components';
 import type {DefinitionClonePlan,DefinitionCopyComparison} from './definition-clone';
-import {compareNativeDefinitionCopy,previewNativeDefinitionClone,saveNativeDefinitionClone} from './native';
+import {compareNativeDefinitionCopy,copyLinkedCatalogBackups,previewNativeDefinitionClone,saveNativeDefinitionClone} from './native';
 
 const size=(n:number)=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:2}).format(n/1048576)+' MiB';
 const message=(e:unknown,fallback:string)=>typeof e==='string'?e:e instanceof Error?e.message:fallback;
@@ -72,21 +72,34 @@ const catalogCheck:Record<DefinitionCopyComparison['catalogStatus'],string>={
 export function DefinitionCopyCheck({projectId,disabled}:{projectId:string;disabled:boolean}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
  const [result,setResult]=useState<DefinitionCopyComparison|null>(null),[error,setError]=useState('');
- function reset(){setResult(null);setError('');}
+ const [copied,setCopied]=useState<number|null>(null);
+ const [copying,setCopying]=useState(false);
+ const locked=busy||copying;
+ function reset(){setResult(null);setCopied(null);setError('');}
  async function choose(){
-  if(busy)return;
+  if(locked)return;
   reset();setBusy(true);
   try{setResult(await compareNativeDefinitionCopy(projectId));}
   catch(e){setError(message(e,'No se pudo comprobar la copia guardada.'));}
   finally{setBusy(false);}
  }
+ async function copyCatalogs(){
+  if(locked||!result?.matches||result.catalogStatus!=='different')return;
+  setError('');setCopying(true);
+  try{
+   const count=await copyLinkedCatalogBackups(projectId);
+   if(count!==null){setCopied(count);setResult(null);}
+  }catch(e){setError(message(e,'No se pudieron copiar los respaldos del catálogo.'));}
+  finally{setCopying(false);}
+ }
  return <>
   <button type="button" className="button" disabled={disabled} onClick={()=>{reset();setOpen(true);}}>Comprobar una copia guardada</button>
-  {open&&<Modal title="Comparar copia con carpeta vinculada" close={()=>{if(!busy)setOpen(false);}}>
+  {open&&<Modal title="Comparar copia con carpeta vinculada" close={()=>{if(!locked)setOpen(false);}}>
    <p>Comprueba si las definiciones de la copia son idénticas a las que guarda la carpeta vinculada. No se moverán archivos ni se cambiará el vínculo.</p>
    <p className="muted">También se revisan los archivos de respaldo del catálogo que están en estas carpetas. No se revisa el historial del navegador ni el código.</p>
-   <button type="button" className="button primary" disabled={busy} onClick={()=>void choose()}>{busy?'Comparando…':'Elegir copia para comparar'}</button>
+   <button type="button" className="button primary" disabled={locked} onClick={()=>void choose()}>{busy?'Comparando…':'Elegir copia para comparar'}</button>
    {error&&<Notice error>{error}</Notice>}
+   {copied!==null&&<p role="status">Respaldos copiados y verificados: {copied}. El vínculo no cambió.</p>}
    {result&&<div className="local-copy-change" role="status">
     <p><strong>{result.matches?'Las definiciones de la copia coinciden.':'Las definiciones de la copia no coinciden.'}</strong></p>
     <dl>
@@ -96,6 +109,10 @@ export function DefinitionCopyCheck({projectId,disabled}:{projectId:string;disab
     <p><strong>Respaldos de catálogo:</strong> {catalogCheck[result.catalogStatus]}</p>
     {!result.matches&&<p>El número de revisión puede coincidir aunque el contenido o los archivos sean distintos.</p>}
    </div>}
+   {result?.matches&&result.catalogStatus==='different'&&<>
+    <p>Si la copia no tiene respaldos de catálogo, puedes copiarlos desde la carpeta vinculada. Vuelve a elegir la copia y revisa la ruta antes de confirmar.</p>
+    <button type="button" className="button" disabled={locked} onClick={()=>void copyCatalogs()}>{copying?'Copiando respaldos…':'Copiar respaldos del catálogo'}</button>
+   </>}
   </Modal>}
  </>;
 }

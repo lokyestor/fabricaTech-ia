@@ -214,7 +214,7 @@ pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, Wor
     Ok(Some(root))
 }
 
-pub use crate::definition_clone::{DefinitionCloneApproval, DefinitionClonePlan, DefinitionCopyComparison, DefinitionRelinkApproval, StagedDefinitionClone};
+pub use crate::definition_clone::{CatalogCopyApproval, DefinitionCloneApproval, DefinitionClonePlan, DefinitionCopyComparison, DefinitionRelinkApproval, StagedDefinitionClone};
 
 /// Preview only. Source is the current verified definition link, and the
 /// destination must come from the native chooser. No file is copied or linked.
@@ -305,6 +305,16 @@ fn apply_relink_with(
     })();
     let _ = fs::remove_file(temp);
     result
+}
+
+/// Preflight only; show the canonical source, destination and backup count for approval.
+pub fn inspect_linked_catalog_copy(data: &Path, id: &str, selected: &Path) -> Result<CatalogCopyApproval, WorkspaceError> {
+    super::definition_clone::inspect_catalog_copy(data, id, selected)
+}
+
+/// Copy an approved set to a new destination catalog directory, without relinking.
+pub fn save_approved_catalog_copy(data: &Path, selected: &Path, approval: CatalogCopyApproval) -> Result<usize, WorkspaceError> {
+    super::definition_clone::copy_approved_catalog(data, selected, approval)
 }
 
 const WORKTREE_STORE: &str = "code-folders-v1";

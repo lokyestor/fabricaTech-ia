@@ -1,6 +1,6 @@
 //! Inventory and verified temporary staging for managed copy. Only linked definition
 //! history: no catalog, code, policies, credentials, or unrelated filesystem files.
-use crate::{collect_definition_history, folder_links, redirected, WorkspaceError, WorkspaceManifest, MANIFEST_KIND, MANIFEST_LIMIT, MANIFEST_NAME};
+use crate::{catalog_mirror, collect_definition_history, folder_links, redirected, WorkspaceError, WorkspaceManifest, MANIFEST_KIND, MANIFEST_LIMIT, MANIFEST_NAME};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}};
@@ -227,6 +227,108 @@ pub(super) fn inspect_relink(
 
 pub(super) fn approved_project_and_store(approval: &DefinitionRelinkApproval) -> (&str, &Path) {
     (&approval.project_id, &approval.store)
+}
+
+/// Native-only approval to copy the complete on-disk catalog history, not
+/// to overwrite existing backups, alter definitions, or change the link.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CatalogCopyApproval {
+    project_id: String,
+    source: PathBuf,
+    destination: PathBuf,
+    definition_sha256: String,
+    revision: u64,
+    catalogs: Vec<(usize, String)>,
+}
+
+impl CatalogCopyApproval {
+    pub fn source(&self) -> &Path { &self.source }
+    pub fn destination(&self) -> PathBuf { self.destination.join(".assembler").join(catalog_mirror::DIRECTORY) }
+    pub fn backup_count(&self) -> usize { self.catalogs.len() }
+}
+
+fn vacant_catalog_directory(folder: &Path) -> Result<(), WorkspaceError> {
+    match fs::symlink_metadata(folder.join(catalog_mirror::DIRECTORY)) {
+        Ok(_) => Err(WorkspaceError::CatalogCopyDestination),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(super) fn inspect_catalog_copy(
+    data: &Path, id: &str, selected: &Path,
+) -> Result<CatalogCopyApproval, WorkspaceError> {
+    let verified = compare(data, id, selected)?;
+    if !verified.summary.matches { return Err(WorkspaceError::RelinkDefinitionMismatch); }
+    let folder = crate::canonical_child(&verified.destination)?;
+    vacant_catalog_directory(&folder)?;
+    let catalogs = verified.original_catalogs.ok_or(WorkspaceError::Integrity)?;
+    if catalogs.is_empty() { return Err(WorkspaceError::NoCatalogBackups); }
+    Ok(CatalogCopyApproval {
+        project_id: id.into(), source: verified.source, destination: verified.destination,
+        definition_sha256: verified.definition_sha256, revision: verified.summary.linked_revision, catalogs,
+    })
+}
+
+impl CatalogCopyApproval {
+    fn check_histories(&self, data: &Path, selected: &Path) -> Result<(), WorkspaceError> {
+        let id = &self.project_id;
+        if folder_links::linked_catalog_root(data, id)?.as_deref() != Some(&self.source)
+            || selected_copy_root(data, &self.source, selected)? != self.destination
+            || inventory(&self.source, id, u64::MAX, |_, _| {})?.inventory_sha256 != self.definition_sha256
+            || inventory(&self.destination, id, u64::MAX, |_, _| {})?.inventory_sha256 != self.definition_sha256
+            || catalog_mirror::inventory_catalog_mirrors(&self.source, id, self.revision)? != self.catalogs
+        {
+            return Err(WorkspaceError::RelinkApprovalExpired);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn copy_approved_catalog(
+    data: &Path, selected: &Path, approval: CatalogCopyApproval,
+) -> Result<usize, WorkspaceError> {
+    copy_catalog_with(data, selected, approval, |_| {})
+}
+
+fn copy_catalog_with(
+    data: &Path, selected: &Path, approval: CatalogCopyApproval,
+    before_commit: impl FnOnce(&Path),
+) -> Result<usize, WorkspaceError> {
+    if inspect_catalog_copy(data, &approval.project_id, selected)? != approval {
+        return Err(WorkspaceError::RelinkApprovalExpired);
+    }
+    let target = crate::canonical_child(&approval.destination)?;
+    let reserve = approval.backup_count() as u64 * catalog_mirror::LIMIT_BYTES as u64 + MARGIN_BYTES;
+    if crate::disk_space::available_bytes(&target)? < reserve { return Err(WorkspaceError::CloneCapacity); }
+    let source = catalog_mirror::directory(&crate::canonical_child(&approval.source)?)?;
+    let mut stage = OwnedDirectory::create(&target, &format!(".fabricatech-catalogo-{}", Uuid::new_v4()))?;
+    for (count, expected) in &approval.catalogs {
+        let (raw, revision, hash) = catalog_mirror::read_verified_slot(&source, &approval.project_id, *count)?;
+        if &hash != expected || revision > approval.revision { return Err(WorkspaceError::Integrity); }
+        stage.write(catalog_mirror::name(*count), raw.as_bytes())?;
+    }
+    stage.verify()?;
+    approval.check_histories(data, selected)?;
+    vacant_catalog_directory(&target)?;
+
+    let mut output = OwnedDirectory::create(&target, catalog_mirror::DIRECTORY)?;
+    let guard = catalog_mirror::COPY_PENDING;
+    output.write(guard.into(), Uuid::new_v4().to_string().as_bytes())?;
+    for (name, evidence) in &stage.files {
+        if !output.safe_directory() || !stage.safe_directory() { return Err(WorkspaceError::CatalogCopyDestination); }
+        fs::hard_link(stage.directory.join(name), output.directory.join(name))
+            .map_err(|_| WorkspaceError::CheckpointStorage)?;
+        output.files.insert(name.clone(), evidence.clone());
+    }
+    before_commit(&output.directory);
+    stage.verify()?;
+    approval.check_histories(data, selected)?;
+    output.verify()?;
+    // A published catalog is readable only after all slots are complete.
+    fs::remove_file(output.directory.join(guard))?;
+    output.committed = true;
+    Ok(approval.backup_count())
 }
 
 fn inventory(
@@ -582,6 +684,67 @@ mod tests {
         assert_eq!(crate::open_project_folder(&c.source).unwrap().latest_raw, new_raw);
         assert_eq!(crate::open_project_folder(&c.dest).unwrap().latest_raw, divergent);
         assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&c.source).unwrap()));
+    }
+
+    #[test]
+    fn catalog_copy_publishes_every_verified_backup_once_and_never_changes_link() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        publish(&c.data, stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap()).unwrap();
+        let small = include_str!("../../../tests/fixtures/catalog-mirror-1.json");
+        let large = include_str!("../../../tests/fixtures/catalog-mirror-2.json");
+        catalog_mirror::save_catalog_mirror(&c.source, ID, small).unwrap();
+        catalog_mirror::save_catalog_mirror(&c.source, ID, large).unwrap();
+        let approval = inspect_catalog_copy(&c.data, ID, &c.dest).unwrap();
+        assert_eq!(approval.backup_count(), 2);
+        assert!(!approval.destination().exists());
+        assert_eq!(copy_catalog_with(&c.data, &c.dest, approval, |folder| {
+            assert!(folder.join(catalog_mirror::COPY_PENDING).exists());
+            assert!(catalog_mirror::read_largest_catalog_mirror(&c.dest, ID).is_err());
+        }).unwrap(), 2);
+        let copied = compare_saved(&c.data, ID, &c.dest).unwrap();
+        assert!(copied.matches);
+        assert_eq!(copied.catalog_status, CatalogCopyStatus::Identical);
+        assert_eq!(catalog_mirror::read_catalog_mirror(&c.dest, ID, 1).unwrap(), small);
+        assert_eq!(catalog_mirror::read_catalog_mirror(&c.dest, ID, 2).unwrap(), large);
+        assert_eq!(catalog_mirror::read_catalog_mirror(&c.source, ID, 2).unwrap(), large);
+        assert_eq!(folder_links::linked_catalog_root(&c.data, ID).unwrap(), Some(fs::canonicalize(&c.source).unwrap()));
+        assert!(matches!(inspect_catalog_copy(&c.data, ID, &c.dest), Err(WorkspaceError::CatalogCopyDestination)));
+        let store = c.dest.join(".assembler");
+        assert_eq!(fs::read_dir(store).unwrap().count(), 3);
+
+        // A separate, explicit relink can now use the verified copy; copying
+        // the catalog itself never switches the active folder.
+        let relink = folder_links::inspect_definition_relink(&c.data, ID, &c.dest).unwrap();
+        folder_links::apply_definition_relink(&c.data, &c.dest, relink).unwrap();
+        let current = folder_links::linked_catalog_root(&c.data, ID).unwrap().unwrap();
+        assert_eq!(current, fs::canonicalize(&c.dest).unwrap());
+        assert_eq!(catalog_mirror::read_largest_catalog_mirror(&current, ID).unwrap().as_deref(), Some(large));
+        assert_eq!(crate::open_project_folder(&c.source).unwrap().latest_raw, RAW);
+    }
+
+    #[test]
+    fn catalog_copy_rolls_back_when_source_changes_and_leaves_foreign_files_untouched() {
+        let c = Case::new();
+        let plan = plan_linked_definition_clone(&c.data, ID, &c.dest).unwrap();
+        publish(&c.data, stage(&c.data, ID, &c.dest, &plan.inventory_sha256).unwrap()).unwrap();
+        let small = include_str!("../../../tests/fixtures/catalog-mirror-1.json");
+        let large = include_str!("../../../tests/fixtures/catalog-mirror-2.json");
+        catalog_mirror::save_catalog_mirror(&c.source, ID, small).unwrap();
+        let approval = inspect_catalog_copy(&c.data, ID, &c.dest).unwrap();
+        let final_path = approval.destination();
+        assert!(matches!(copy_catalog_with(&c.data, &c.dest, approval, |_| {
+            catalog_mirror::save_catalog_mirror(&c.source, ID, large).unwrap();
+        }), Err(WorkspaceError::RelinkApprovalExpired)));
+        assert!(!final_path.exists());
+        assert_eq!(fs::read_dir(c.dest.join(".assembler")).unwrap().count(), 2);
+        let approval = inspect_catalog_copy(&c.data, ID, &c.dest).unwrap();
+        assert!(matches!(copy_catalog_with(&c.data, &c.dest, approval, |folder| {
+            fs::write(folder.join("no-tocar.txt"), "ajeno").unwrap();
+        }), Err(WorkspaceError::Integrity)));
+        assert_eq!(fs::read_dir(&final_path).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(final_path.join("no-tocar.txt")).unwrap(), "ajeno");
+        assert!(matches!(inspect_catalog_copy(&c.data, ID, &c.dest), Err(WorkspaceError::CatalogCopyDestination)));
     }
 
     #[test]
