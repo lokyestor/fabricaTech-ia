@@ -78,6 +78,7 @@ pub enum WorkspaceError {
     InsufficientCapacity,
     CloneDestination,
     CloneCapacity,
+    CloneSourceChanged,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -97,6 +98,7 @@ impl std::fmt::Display for WorkspaceError {
             Self::CapacityUnavailable => "No se pudo comprobar el espacio del destino. Elige otra carpeta local.",
             Self::InsufficientCapacity => "El destino no tiene el espacio mínimo para preparar la carpeta del proyecto (1 MiB).",
             Self::CloneDestination => "Elige una carpeta vacía y separada del proyecto para preparar la copia.",
+            Self::CloneSourceChanged => "Las revisiones de origen cambiaron. Repite la vista previa antes de preparar una copia.",
             Self::CloneCapacity => "El destino no tiene espacio suficiente para la copia de definiciones.",
             Self::CheckpointConflict => "La carpeta de código ya tiene contenido o el punto de control no coincide. No se reemplazó nada.",
             Self::LinkedFolderUnavailable => "La carpeta vinculada no está disponible o cambió. Selecciónala otra vez.",

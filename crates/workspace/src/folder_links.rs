@@ -214,12 +214,19 @@ pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, Wor
     Ok(Some(root))
 }
 
-pub use crate::definition_clone::DefinitionClonePlan;
+pub use crate::definition_clone::{DefinitionClonePlan, StagedDefinitionClone};
 
 /// Preview only. Source is the current verified definition link, and the
 /// destination must come from the native chooser. No file is copied or linked.
 pub fn plan_linked_definition_clone(data: &Path, id: &str, selected: &Path) -> Result<DefinitionClonePlan, WorkspaceError> {
     super::definition_clone::preview(data, id, selected, super::disk_space::available_bytes)
+}
+
+/// Prepare a temporary, verified copy from an already approved inventory.
+pub fn stage_linked_definition_clone(
+    data: &Path, id: &str, destination: &Path, expected_sha256: &str,
+) -> Result<StagedDefinitionClone, WorkspaceError> {
+    super::definition_clone::stage(data, id, destination, expected_sha256)
 }
 
 const WORKTREE_STORE: &str = "code-folders-v1";
