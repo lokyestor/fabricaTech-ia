@@ -62,7 +62,13 @@ async fn workspace_prepare_folder(app: AppHandle, state: State<'_, FolderLinksLo
 #[tauri::command]
 async fn workspace_open_project_folder(app: AppHandle) -> Result<Option<fabricatech_workspace::FolderHistory>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(folder) = app.dialog().file().set_title("Abre una carpeta de proyecto FábricaTech").blocking_pick_folder() else { return Ok(None); };
+        // Start in the standard local documents location, when it exists.
+        // The picker still requires an explicit choice and can navigate elsewhere.
+        let mut picker = app.dialog().file().set_title("Abre una carpeta de proyecto FábricaTech");
+        if let Ok(documents) = app.path().document_dir() {
+            if documents.is_dir() { picker = picker.set_directory(documents); }
+        }
+        let Some(folder) = picker.blocking_pick_folder() else { return Ok(None); };
         let path = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
         fabricatech_workspace::open_project_folder(&path).map(Some).map_err(|e| e.to_string())
     }).await.map_err(|_| "No se pudo abrir la carpeta del proyecto.".to_string())?

@@ -21,17 +21,8 @@ if (-not $title) { throw 'La ventana principal no tiene nombre en la configuraci
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class FabricatechPickerNative {
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-}
-'@
 
-# No debugger, arbitrary desktop clicks, or real projects. Shortcuts are limited to the owned foreground dialog.
+# No debugger, global keystrokes, arbitrary desktop clicks, or real projects.
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP ('fabricatech-picker-' + [guid]::NewGuid().ToString('N'))
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-background-networking --force-renderer-accessibility'
 
@@ -43,7 +34,13 @@ $revision = [int]$fixture.payload.sourceRevision
 if ($id -cnotmatch '^local-[a-f0-9-]{36}$' -or $revision -ne 4 -or $fixture.payload.brief.name -cne 'Tienda vecinal') {
     throw 'La prueba requiere el proyecto ficticio versionado de la revision cuatro.'
 }
-$fixtureRoot = Join-Path $env:RUNNER_TEMP ('fabricatech-folder-fixture-' + [guid]::NewGuid().ToString('N'))
+$documents = [Environment]::GetFolderPath([Environment+SpecialFolder]::MyDocuments)
+if (-not $documents -or -not (Test-Path -LiteralPath $documents -PathType Container)) {
+    throw 'El corredor no tiene una carpeta Documentos disponible para la prueba aislada.'
+}
+$fixtureName = 'FabricaTech-test-' + [guid]::NewGuid().ToString('N')
+$fixtureRoot = Join-Path $documents $fixtureName
+if (Test-Path -LiteralPath $fixtureRoot) { throw 'El destino temporal de la prueba ya existe.' }
 $fixtureFolder = Join-Path $fixtureRoot '.assembler'
 [void][System.IO.Directory]::CreateDirectory($fixtureFolder)
 $manifestPath = Join-Path $fixtureFolder 'workspace-manifest.json'
@@ -113,57 +110,31 @@ function Get-PickerControlById($Picker, [string]$Id) {
     return $Picker.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
 }
 
-function Send-PickerShortcut($Picker, [string]$Keys) {
-    if ($Keys -cnotin @('%d', '{ENTER}')) { throw 'Atajo fuera del alcance de la prueba.' }
-    $handle = [IntPtr]$Picker.Current.NativeWindowHandle
-    if ($handle -eq [IntPtr]::Zero -or $handle -eq $mainWindowHandle -or $Picker.Current.ProcessId -ne $process.Id) {
-        throw 'No se pudo confirmar la ventana propia del selector.'
-    }
-    if ([FabricatechPickerNative]::GetForegroundWindow() -ne $handle) {
-        [void][FabricatechPickerNative]::SetForegroundWindow($handle)
-    }
-    if ([FabricatechPickerNative]::GetForegroundWindow() -ne $handle) {
-        throw 'El selector propio no estaba al frente; no se enviaron teclas.'
-    }
-    [System.Windows.Forms.SendKeys]::SendWait($Keys)
-}
-
-function Get-FocusedPickerAddress($Picker) {
-    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-    if (-not $focused -or $focused.Current.ProcessId -ne $process.Id -or
-        $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return $null }
-    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-    $node = $focused
-    for ($depth = 0; $node -and $depth -lt 20; $depth++) {
-        if ($node.Current.NativeWindowHandle -eq $Picker.Current.NativeWindowHandle) {
-            $pattern = $null
-            if ($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
-                -not $pattern.Current.IsReadOnly) { return $pattern }
-            return $null
+function Find-FixtureFolderItem($Picker) {
+    $named = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $fixtureName
+    )
+    $items = $Picker.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named)
+    foreach ($item in $items) {
+        $selection = $null
+        if ($item.Current.ProcessId -eq $process.Id -and
+            $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+            return $selection
         }
-        $node = $walker.GetParent($node)
     }
     return $null
 }
 
-function Navigate-OwnedPicker($Picker, [string]$Path) {
-    if ($Path -cne $fixtureRoot -or -not (Test-Path -LiteralPath $Path -PathType Container)) {
-        throw 'La ruta no corresponde a la carpeta ficticia de prueba.'
-    }
-    Send-PickerShortcut $Picker '%d'
-    $address = Wait-Ui { Get-FocusedPickerAddress $Picker } 'barra de direcciones activa del selector'
-    $address.SetValue($Path)
-    if ($address.Current.Value -cne $Path) { throw 'El selector no recibio la ruta ficticia exacta.' }
-    Send-PickerShortcut $Picker '{ENTER}'
-    # Confirm the navigation independently from the input we set. The address
-    # editor must close, then opening it again must show the destination.
-    [void](Wait-Ui { -not (Get-FocusedPickerAddress $Picker) } 'fin de la edicion de la ruta')
-    Send-PickerShortcut $Picker '%d'
-    $current = Wait-Ui { Get-FocusedPickerAddress $Picker } 'ruta actual del selector'
-    if ($current.Current.Value.TrimEnd('\') -ine $Path.TrimEnd('\')) {
-        throw 'La carpeta actual del selector no es la carpeta ficticia.'
-    }
-    Write-Host 'Navegacion a la carpeta ficticia verificada en la barra de direcciones.'
+function Remove-FixtureIfUnchanged {
+    if (-not (Test-Path -LiteralPath $fixtureFolder -PathType Container)) { return }
+    $files = @(Get-ChildItem -LiteralPath $fixtureFolder -Force)
+    if ($files.Count -ne 2) { return }
+    $after = @((Get-FileHash -LiteralPath $manifestPath).Hash, (Get-FileHash -LiteralPath $snapshotPath).Hash)
+    if (Compare-Object $fixtureHashes $after -SyncWindow 0) { return }
+    [System.IO.File]::Delete($manifestPath)
+    [System.IO.File]::Delete($snapshotPath)
+    [System.IO.Directory]::Delete($fixtureFolder, $false)
+    [System.IO.Directory]::Delete($fixtureRoot, $false)
 }
 
 try {
@@ -200,7 +171,10 @@ try {
     if ($picker.Current.ProcessId -ne $process.Id -or -not $picker.Current.NativeWindowHandle) {
         throw 'No se pudo confirmar la propiedad del selector antes de escribir la ruta.'
     }
-    Navigate-OwnedPicker $picker $fixtureRoot
+    $item = Wait-Ui { Find-FixtureFolderItem $picker } 'carpeta ficticia visible en Documentos'
+    $item.Select()
+    [void](Wait-Ui { $item.Current.IsSelected } 'seleccion de la fila de la carpeta ficticia')
+    Write-Host 'Fila de la carpeta ficticia seleccionada por accesibilidad.'
     $select = Wait-Ui { Get-PickerControlById $picker '1' } 'boton de seleccion del dialogo'
     if ($select.Current.ControlType -ne $button -or -not $select.Current.IsEnabled -or $select.Current.ProcessId -ne $process.Id) {
         throw 'No se pudo verificar el boton de seleccion del selector propio.'
@@ -234,5 +208,6 @@ finally {
     }
     finally {
         $process.Dispose()
+        Remove-FixtureIfUnchanged
     }
 }

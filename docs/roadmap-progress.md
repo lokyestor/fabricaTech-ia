@@ -54,7 +54,8 @@ el núcleo con permisos del sistema, no la interacción con un selector nativo.
 Hay un diagnóstico independiente en el runner Windows que usa el ejecutable
 empaquetado y un perfil vacío de WebView2. Intenta abrir y cerrar dos veces el
 selector nativo desde «Abrir proyecto desde carpeta», sin elegir una carpeta.
-Después intenta navegar a un proyecto ficticio comprobando la ruta en la barra de direcciones del selector, abrir su revisión cuatro y comprobar
-que sus archivos no cambiaron. Los hitos se registran por separado: si solo se
+Después inicia el selector en la carpeta estándar Documentos, elige por
+accesibilidad el elemento exclusivo del proyecto ficticio, abre su revisión
+cuatro y comprueba que sus archivos no cambiaron. Los hitos se registran por separado: si solo se
 observa la cancelación, no se presenta la selección como aprobada. Aun en
 verde, este diagnóstico no prueba confirmar el cambio de vínculo.
