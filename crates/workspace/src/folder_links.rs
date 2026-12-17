@@ -214,6 +214,14 @@ pub fn linked_catalog_root(data: &Path, id: &str) -> Result<Option<PathBuf>, Wor
     Ok(Some(root))
 }
 
+pub use crate::definition_clone::DefinitionClonePlan;
+
+/// Preview only. Source is the current verified definition link, and the
+/// destination must come from the native chooser. No file is copied or linked.
+pub fn plan_linked_definition_clone(data: &Path, id: &str, selected: &Path) -> Result<DefinitionClonePlan, WorkspaceError> {
+    super::definition_clone::preview(data, id, selected, super::disk_space::available_bytes)
+}
+
 const WORKTREE_STORE: &str = "code-folders-v1";
 const CODE_MARKER: &str = "fabricatech-code-folder.json";
 
@@ -318,7 +326,7 @@ pub fn inspect_code_destination(data: &Path, selected_parent: &Path, id: &str) -
     Ok(root)
 }
 
-fn checked_workspace_parent(data: &Path, selected: &Path) -> Result<PathBuf, WorkspaceError> {
+pub(super) fn checked_workspace_parent(data: &Path, selected: &Path) -> Result<PathBuf, WorkspaceError> {
     let parent = local_root(selected)?;
     if parent.parent().is_none()
         || parent.ancestors().any(|p| p.file_name().and_then(|n|n.to_str()).is_some_and(|n| n.starts_with("fabricatech-local-")))

@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 pub mod folder_links;
 mod disk_space;
+mod definition_clone;
 pub mod catalog_mirror;
 pub mod web_revision;
 mod git_seed;
@@ -75,6 +76,8 @@ pub enum WorkspaceError {
     CheckpointStorage,
     CapacityUnavailable,
     InsufficientCapacity,
+    CloneDestination,
+    CloneCapacity,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -93,6 +96,8 @@ impl std::fmt::Display for WorkspaceError {
             Self::CheckpointStorage => "La carpeta no permite guardar el punto de control sin sobrescribir. En Windows, elige una carpeta local en NTFS con permiso de escritura.",
             Self::CapacityUnavailable => "No se pudo comprobar el espacio del destino. Elige otra carpeta local.",
             Self::InsufficientCapacity => "El destino no tiene el espacio mínimo para preparar la carpeta del proyecto (1 MiB).",
+            Self::CloneDestination => "Elige una carpeta vacía y separada del proyecto para preparar la copia.",
+            Self::CloneCapacity => "El destino no tiene espacio suficiente para la copia de definiciones.",
             Self::CheckpointConflict => "La carpeta de código ya tiene contenido o el punto de control no coincide. No se reemplazó nada.",
             Self::LinkedFolderUnavailable => "La carpeta vinculada no está disponible o cambió. Selecciónala otra vez.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",
@@ -278,9 +283,20 @@ fn checkpoint_name(name: &str) -> bool {
 
 /// Read only the recognizable checkpoints directly under the selected workspace.
 pub fn open_project_folder(selected_root: &Path) -> Result<FolderHistory, WorkspaceError> {
+    collect_definition_history(selected_root, None, |_, _, _| {})
+}
+
+fn collect_definition_history(
+    selected_root: &Path,
+    expected_project_id: Option<&str>,
+    mut visit: impl FnMut(&str, &[u8], u64),
+) -> Result<FolderHistory, WorkspaceError> {
     let root = checked_root(selected_root)?;
     let folder = canonical_child(&root).map_err(|_| WorkspaceError::Destination)?;
     let project_id = read_manifest(&folder.join(MANIFEST_NAME))?.project_id;
+    if expected_project_id.is_some_and(|expected| expected != project_id) {
+        return Err(WorkspaceError::DifferentProject);
+    }
     let mut revisions = BTreeMap::new();
     let mut latest: Option<(u64, String, String)> = None;
     let mut skipped = 0;
@@ -290,7 +306,8 @@ pub fn open_project_folder(selected_root: &Path) -> Result<FolderHistory, Worksp
         if i >= MAX_FOLDER_ENTRIES { return Err(WorkspaceError::HistoryLimit); }
         let entry = entry?;
         folder_entries += 1;
-        if !entry.file_name().to_str().is_some_and(checkpoint_name) { continue; }
+        let entry_name = entry.file_name();
+        let Some(name) = entry_name.to_str().filter(|name| checkpoint_name(name)) else { continue; };
         scanned += 1;
         if scanned > MAX_HISTORY_SNAPSHOTS { return Err(WorkspaceError::HistoryLimit); }
         let result = read_verified_snapshot(&entry.path());
@@ -300,6 +317,7 @@ pub fn open_project_folder(selected_root: &Path) -> Result<FolderHistory, Worksp
         };
         let payload = snapshot.payload;
         let revision = payload.source_revision;
+        visit(name, raw.as_bytes(), revision);
         let saved_at = payload.saved_at;
         let brief_hash = Sha256::digest(serde_json::to_vec(&payload.brief).map_err(|_| WorkspaceError::Invalid)?);
         let row = revisions.entry(revision).or_insert_with(|| (brief_hash, saved_at.clone()));
