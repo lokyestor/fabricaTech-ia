@@ -165,3 +165,7 @@ Copia de las definiciones:
   y verifica que no se creó la carpeta de respaldos. Confirma luego:
   ambas carpetas deben coincidir al volver a comparar. Una segunda
   copia sobre la misma carpeta no puede sobrescribir ni mezclar.
+- En Cambiar carpeta de revisiones, comprueba que la confirmación
+  muestra el espacio libre. Con una copia ficticia que permita lectura
+  pero no escritura, el cambio debe fallar y conservar el vínculo.
+  Después de una prueba correcta no deben quedar archivos temporales.

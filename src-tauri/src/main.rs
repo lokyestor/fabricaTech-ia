@@ -120,13 +120,15 @@ async fn workspace_relink_definition_folder(
             .blocking_pick_folder()
         else { return Ok(None); };
         let selected = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
-        let approved = {
+        let (approved, free_mib) = {
             let _guard = lock.0.lock().map_err(|_| "No pude comprobar la carpeta vinculada.".to_string())?;
-            folder_links::inspect_definition_relink(&data, &project_id, &selected)
-                .map_err(|e| e.to_string())?
+            let approved = folder_links::inspect_definition_relink(&data, &project_id, &selected)
+                .map_err(|e| e.to_string())?;
+            let free_mib = folder_links::definition_relink_space_mib(&approved).map_err(|e| e.to_string())?;
+            (approved, free_mib)
         };
         let message = format!(
-            "Carpeta actual:\n{}\n\nCarpeta que se usará en adelante:\n{}\n\nCoinciden las definiciones guardadas (última revisión: {}) y los respaldos del catálogo en disco ({}). Solo cambiará el vínculo. No se moverán archivos ni se cambiará la carpeta del código.",
+            "Carpeta actual:\n{}\n\nCarpeta que se usará en adelante:\n{}\n\nCoinciden las definiciones guardadas (última revisión: {}) y los respaldos del catálogo en disco ({}). Espacio disponible: {free_mib} MiB. Al confirmar se verificará de nuevo y se hará una prueba temporal de escritura. Solo cambiará el vínculo; no se moverán archivos ni se cambiará la carpeta del código.",
             approved.source().display(), approved.destination().display(), approved.latest_revision(), approved.catalog_backup_count(),
         );
         if !confirm_checkpoint(&app, "Confirmar cambio de carpeta vinculada", &message) {

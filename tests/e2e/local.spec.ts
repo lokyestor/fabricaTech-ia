@@ -1306,6 +1306,7 @@ test('cambiar la carpeta vinculada usa otro flujo y no guarda si se cancela o fa
     calls.push(args);
     if(calls.length===1)return null;
     if(calls.length===2)throw 'No se cambió el vínculo. Los respaldos de catálogo no coinciden.';
+    if(calls.length===3)throw 'No se cambió el vínculo. La carpeta no pasó la prueba de escritura temporal.';
     return true;
    }
   }});
@@ -1316,16 +1317,19 @@ test('cambiar la carpeta vinculada usa otro flujo y no guarda si se cancela o fa
  await page.getByRole('button',{name:'Cambiar carpeta de revisiones'}).click();
  const dialog=page.getByRole('dialog',{name:'Cambiar carpeta vinculada'});
  const choose=dialog.getByRole('button',{name:'Elegir una copia existente'});
+ await expect(dialog.getByText(/espacio disponible/)).toBeVisible();
  await choose.click();
  await expect(choose).toBeEnabled();
  await expect(dialog.getByRole('alert')).toHaveCount(0);
  await choose.click();
  await expect(dialog.getByRole('alert')).toContainText('Los respaldos de catálogo no coinciden');
  await choose.click();
+ await expect(dialog.getByRole('alert')).toContainText('no pasó la prueba de escritura temporal');
+ await choose.click();
  await expect(dialog).toHaveCount(0);
  await expect(page.getByText('Las próximas revisiones se guardarán en la nueva carpeta.')).toBeVisible();
  const calls=await page.evaluate(()=>(window as unknown as {relinkCalls:Record<string,unknown>[]}).relinkCalls);
- expect(calls).toHaveLength(3);
+ expect(calls).toHaveLength(4);
  expect(calls.every(args=>Object.keys(args).join(',')==='projectId'&&args.projectId===calls[0].projectId)).toBe(true);
 });
 

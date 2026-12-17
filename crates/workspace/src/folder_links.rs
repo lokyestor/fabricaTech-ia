@@ -265,9 +265,16 @@ pub fn inspect_definition_relink(
     super::definition_clone::inspect_relink(data, &store, id, selected)
 }
 
+/// Read-only space report used in the confirmation dialog. It reports free
+/// space for local definition saves, not a reservation or stack estimate.
+pub fn definition_relink_space_mib(approved: &DefinitionRelinkApproval) -> Result<u64, WorkspaceError> {
+    let folder = canonical_child(approved.destination())?;
+    check_bootstrap_capacity(&folder, super::disk_space::available_bytes).map(|n| n / MIB)
+}
+
 /// Call only after native confirmation of both canonical paths. The caller
 /// must serialize link changes and automatic saves across its app windows.
-/// Neither project folder is written. Only the profile link is replaced.
+/// The destination is tested with a disposable write; only the profile link is replaced.
 pub fn apply_definition_relink(
     data: &Path, selected: &Path, approved: DefinitionRelinkApproval,
 ) -> Result<(), WorkspaceError> {
@@ -277,9 +284,24 @@ pub fn apply_definition_relink(
 fn apply_relink_with(
     data: &Path, selected: &Path, approved: DefinitionRelinkApproval, before_publish: impl FnOnce(),
 ) -> Result<(), WorkspaceError> {
+    apply_relink_with_storage(data, selected, approved, before_publish,
+        super::disk_space::available_bytes, super::definition_clone::probe_relink_storage)
+}
+
+fn apply_relink_with_storage(
+    data: &Path, selected: &Path, approved: DefinitionRelinkApproval,
+    before_publish: impl FnOnce(),
+    measure: impl Fn(&Path) -> Result<u64, WorkspaceError>,
+    probe: impl FnOnce(&Path) -> Result<(), WorkspaceError>,
+) -> Result<(), WorkspaceError> {
     let (id, approved_store) = super::definition_clone::approved_project_and_store(&approved);
     let store = store_dir(data, false)?.ok_or(WorkspaceError::LinkedFolderUnavailable)?;
-    if store != approved_store { return Err(WorkspaceError::RelinkApprovalExpired); }
+    if store != approved_store || inspect_definition_relink(data, id, selected)? != approved {
+        return Err(WorkspaceError::RelinkApprovalExpired);
+    }
+    let folder = canonical_child(approved.destination())?;
+    check_bootstrap_capacity(&folder, &measure)?;
+    probe(&folder).map_err(|_| WorkspaceError::RelinkStorage)?;
     let record = serde_json::to_vec(&FolderLink {
         schema: 1, project_id: id.into(), root: approved.destination().into(),
     }).map_err(|_| WorkspaceError::Invalid)?;
@@ -296,6 +318,10 @@ fn apply_relink_with(
         {
             return Err(WorkspaceError::RelinkApprovalExpired);
         }
+        if canonical_child(approved.destination())? != folder {
+            return Err(WorkspaceError::RelinkApprovalExpired);
+        }
+        check_bootstrap_capacity(&folder, &measure)?;
         let path = link_path(&store, id);
         if read_link(&path, id)?.as_ref().map(|link| link.root.as_path()) != Some(approved.source()) {
             return Err(WorkspaceError::RelinkApprovalExpired);
@@ -593,6 +619,40 @@ mod code_tests {
         assert_eq!(crate::open_project_folder(&copy).unwrap().latest_raw, next);
         assert_eq!(crate::open_project_folder(&original).unwrap().latest_raw, RELOCATE_RAW);
         assert_eq!(fs::read_dir(store_dir(&data, false).unwrap().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn relink_blocks_when_space_or_write_permission_fails_and_preserves_the_link() {
+        let dir = Scratch::new();
+        let data = dir.0.join("profile");
+        let original = dir.0.join("original");
+        let copy = dir.0.join("copy");
+        fs::create_dir(&original).unwrap();
+        activate(&data, &original, A, RELOCATE_RAW).unwrap();
+        copy_definitions(&data, &copy);
+        let store = store_dir(&data, false).unwrap().unwrap();
+        let old_record = fs::read(link_path(&store, A)).unwrap();
+        let confirm = || inspect_definition_relink(&data, A, &copy).unwrap();
+        let enough = |_: &Path| Ok(2 * MIB);
+        let too_little = |_: &Path| Ok(MIB - 1);
+        let deny = |_: &Path| Err(WorkspaceError::CheckpointStorage);
+        let expected_folder = fs::canonicalize(copy.join(".assembler")).unwrap();
+        assert!(matches!(apply_relink_with_storage(&data, &copy, confirm(), || {},
+            too_little, |_| panic!("no debe probar escritura sin espacio")), Err(WorkspaceError::InsufficientCapacity)));
+        assert!(matches!(apply_relink_with_storage(&data, &copy, confirm(), || {},
+            enough, deny), Err(WorkspaceError::RelinkStorage)));
+        let calls = std::cell::Cell::new(0);
+        assert!(matches!(apply_relink_with_storage(&data, &copy, confirm(), || {},
+            |path| {
+                assert_eq!(path, expected_folder);
+                let count = calls.replace(calls.get()+1);
+                if count == 0 { enough(path) } else { too_little(path) }
+            }, super::super::definition_clone::probe_relink_storage), Err(WorkspaceError::InsufficientCapacity)));
+        assert_eq!(calls.get(), 2);
+        assert_eq!(fs::read(link_path(&store, A)).unwrap(), old_record);
+        assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(expected_folder).unwrap().count(), 2);
+        assert_eq!(crate::open_project_folder(&copy).unwrap().latest_raw, RELOCATE_RAW);
     }
 
     #[test]

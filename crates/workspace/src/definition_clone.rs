@@ -444,6 +444,34 @@ impl OwnedDirectory {
     }
 }
 
+/// Exercise the same write, sync and non-replacing publication used by
+/// future revisions, using temporary bytes that contain no project data.
+pub(super) fn probe_relink_storage(folder: &Path) -> Result<(), WorkspaceError> {
+    probe_relink_storage_with(folder, |from, to| fs::hard_link(from, to))
+}
+
+fn probe_relink_storage_with(
+    folder: &Path, publish: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), WorkspaceError> {
+    let mut probe = OwnedDirectory::create(folder, &format!(".fabricatech-prueba-vinculo-{}", Uuid::new_v4()))
+        .map_err(|_| WorkspaceError::CheckpointStorage)?;
+    let directory = probe.directory.clone();
+    let token = Uuid::new_v4().to_string();
+    let result = (|| -> Result<(), WorkspaceError> {
+        probe.write("origen".into(), token.as_bytes())?;
+        probe.verify()?;
+        let expected = probe.files.get("origen").ok_or(WorkspaceError::Integrity)?.clone();
+        publish(&directory.join("origen"), &directory.join("destino"))?;
+        probe.files.insert("destino".into(), expected);
+        probe.verify()
+    })();
+    drop(probe);
+    if !matches!(fs::symlink_metadata(&directory), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        return Err(WorkspaceError::CheckpointStorage);
+    }
+    result.map_err(|_| WorkspaceError::CheckpointStorage)
+}
+
 fn matches_file(path: &Path, size: usize, hash: &str) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else { return false; };
     if redirected(&meta) || !meta.is_file() || meta.len() != size as u64 { return false; }
@@ -602,6 +630,28 @@ mod tests {
 
     impl Drop for Case {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.root); }
+    }
+
+    #[test]
+    fn relink_probe_removes_its_temporary_files_on_success_or_publication_failure() {
+        let c = Case::new();
+        probe_relink_storage(&c.dest).unwrap();
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
+        let fail = |_: &Path, _: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+        assert!(matches!(probe_relink_storage_with(&c.dest, fail), Err(WorkspaceError::CheckpointStorage)));
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn relink_probe_does_not_remove_foreign_content() {
+        let c = Case::new();
+        assert!(matches!(probe_relink_storage_with(&c.dest, |_, to| {
+            fs::write(to, "ajeno")?;
+            Err(std::io::ErrorKind::AlreadyExists.into())
+        }), Err(WorkspaceError::CheckpointStorage)));
+        let directory = fs::read_dir(&c.dest).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(fs::read_to_string(directory.join("destino")).unwrap(), "ajeno");
+        assert!(!directory.join("origen").exists());
     }
 
     #[test]

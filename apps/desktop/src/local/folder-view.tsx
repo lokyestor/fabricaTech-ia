@@ -120,7 +120,7 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
  {note&&<Notice error={note.error}>{note.text}</Notice>}
  {confirm&&<Modal title={linked?'Cambiar carpeta vinculada':'Activar guardado de revisiones en carpeta'} close={()=>{if(!busy)setConfirm(false);}}>
  {linked?<><p>Elige una copia guardada. Para cambiar el vínculo, las definiciones y los respaldos del catálogo en disco deben coincidir con la carpeta actual.</p>
- <p>Antes de confirmar se muestran las dos carpetas. No se moverán archivos ni se cambiará la carpeta del código.</p></>:<>
+ <p>Antes de confirmar se muestran las dos carpetas y el espacio disponible. Al confirmar, se prueba la escritura con un archivo temporal. No se moverán archivos ni se cambiará la carpeta del código.</p></>:<>
  <p>Después de elegir la carpeta, podrás revisar la ruta y confirmar antes de guardar la revisión actual. La app recuerda tu elección en este equipo. Cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
  <p>Si una copia falla, la edición permanece guardada en la app y se muestra un aviso. No se guardan borradores ni cambios sin confirmar.</p></>}
  {linkError&&<Notice error>{linkError}</Notice>}
