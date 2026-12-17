@@ -13,15 +13,15 @@ const record=(value:unknown):Record<string,unknown>=>{
 };
 const positive=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
 
-async function readStored(entry:FileEntry,limit:number){
- if(!positive(entry.uncompressedSize)||entry.uncompressedSize>limit)throw invalid();
+export async function readStored(entry:FileEntry,limit:number){
+ if(!positive(entry.uncompressedSize)||entry.uncompressedSize>limit)throw new Error('Tamaño de entrada no válido.');
  const output=new Uint8Array(entry.uncompressedSize);
  let offset=0;
  await entry.getData(new WritableStream<Uint8Array>({write(chunk){
-  if(offset+chunk.byteLength>output.length)throw invalid();
+  if(offset+chunk.byteLength>output.length)throw new Error('Tamaño de entrada no válido.');
   output.set(chunk,offset);offset+=chunk.byteLength;
  }}),{checkSignature:true,useWebWorkers:false,signal:AbortSignal.timeout(4000)});
- if(offset!==output.length)throw invalid();
+ if(offset!==output.length)throw new Error('Tamaño de entrada no válido.');
  return output;
 }
 function readJson(bytes:Uint8Array){return record(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}

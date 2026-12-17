@@ -4,6 +4,7 @@ import {LocalFailure,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
 import {currentPolicyReview} from './policy';
 import {createCatalogReceipt,type CatalogReceipt} from './catalog-receipt';
+import {makeCatalogPackage} from './catalog-package';
 import {CatalogIntegrity} from './catalog-integrity-view';
 import {sha256Hex} from './reference-package';
 import {catalogRequirement,catalogSource,makeCatalogPage} from './catalog-recipe';
@@ -19,13 +20,15 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
  const [receipt,setReceipt]=useState<CatalogReceipt|null>(null);
  const source=catalogSource(project),prepared=snapshot&&catalogSource(snapshot);
- async function download(){
+ async function download(format:'html'|'zip'){
   if(!snapshot||!prepared||busy)return;
   setBusy(true);setError('');
   try{
    const html=await makeCatalogPage(snapshot,rows);
    const bytes=new TextEncoder().encode(html);
    const hash=await sha256Hex(bytes);
+   const evidence=createCatalogReceipt(prepared.revision,prepared.requirementId,hash);
+   const file=format==='zip'?await makeCatalogPackage(bytes,evidence):new Blob([bytes],{type:'text/html;charset=utf-8'});
    const state=await indexedProjects.read();
    const latest=state.projects.find(p=>p.id===snapshot.id);
    const current=latest&&catalogSource(latest);
@@ -35,9 +38,10 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
     setStatus('No se descargó el catálogo: el proyecto o su política cambió. Conservé los productos en esta pantalla; vuelve a preparar el catálogo con la revisión vigente.');
     return;
    }
-   downloadLocal(new Blob([bytes],{type:'text/html;charset=utf-8'}),'catalogo-web-r'+prepared.revision+'.html');
-   setReceipt(createCatalogReceipt(prepared.revision,prepared.requirementId,hash));
-   setSnapshot(null);setRows('');setStatus('Descarga solicitada. Abre el HTML en tu navegador para buscar productos.');
+   downloadLocal(file,'catalogo-web-r'+prepared.revision+'.'+format);
+   setReceipt(evidence);
+   setSnapshot(null);setRows('');setStatus(format==='zip'?'Descarga solicitada. Extrae el ZIP y abre catalogo.html para buscar productos.':
+    'Descarga solicitada. Abre el HTML en tu navegador para buscar productos.');
   }catch(e){setError(e instanceof LocalFailure?e.message:'No se pudo generar el catálogo.');}
   finally{setBusy(false);}
  }
@@ -63,7 +67,8 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    <label className="field" htmlFor="catalog-products">Productos, uno por línea</label>
    <textarea id="catalog-products" rows={6} value={rows} maxLength={6200} disabled={busy} onChange={e=>setRows(e.target.value)}/>
    {error&&<Notice error>{error}</Notice>}
-   <button type="button" className="button primary" disabled={busy||!rows.trim()} onClick={()=>void download()}>Generar y descargar catálogo HTML</button>
+   <button type="button" className="button primary" disabled={busy||!rows.trim()} onClick={()=>void download('html')}>Generar y descargar catálogo HTML</button>
+   <button type="button" className="button" disabled={busy||!rows.trim()} onClick={()=>void download('zip')}>Descargar catálogo y ficha en ZIP</button>
   </Modal>}
  </Card>;
 }

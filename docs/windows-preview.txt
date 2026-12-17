@@ -61,4 +61,18 @@ PRUEBA: GUARDAR Y RECUPERAR DOS VERSIONES DE LA LISTA WEB
   Si recuperas otra vez la primera, no debe reemplazar la copia.
 - Este historial guarda listas de revision, no una aplicacion terminada.
 
+PRUEBA OPCIONAL: CATALOGO CON BUSCADOR Y FICHA
+
+- Crea un proyecto Web ficticio con el requisito Buscar productos por nombre
+  (sin punto final). Confirma el requisito y guarda la revision de politica local.
+- En Catalogo web con buscador, prepara el catalogo y escribe dos productos,
+  uno por linea. Pulsa Descargar catalogo y ficha en ZIP.
+- En Verificar un catalogo HTML, elige ese ZIP. Debe indicar que catalogo.html
+  coincide con su ficha sin extraer ni ejecutar archivos.
+- Extrae el ZIP en una carpeta local y abre catalogo.html. Sin conexion, busca
+  uno de tus productos. Debe aparecer ese resultado y ocultarse el otro.
+- Para detectar cambios posteriores, guarda ficha.json por separado. El
+  resultado del verificador de ZIP solo comprueba que sus dos archivos
+  coincidan entre si, no certifica origen ni autoria.
+
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.

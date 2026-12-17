@@ -809,8 +809,16 @@ test('genera un catálogo que busca por nombre sin conexión desde un requisito 
  const receiptText=await readFile(receiptPath,'utf8');
  expect(JSON.parse(receiptText)).toEqual({schema:1,recipe:'web.local-catalog-search-v1',revision:1,requirementId:'REQ-R1-L1',sha256:expected});
  expect(receiptText).not.toContain('Té verde');
+ await prepare.click();
+ await products.fill('Té verde\nCafé <selección> & grano\nPan');
+ const [archive]=await Promise.all([page.waitForEvent('download'),dialog.getByRole('button',{name:'Descargar catálogo y ficha en ZIP'}).click()]);
+ const archivePath=testInfo.outputPath('catalogo.zip');
+ await archive.saveAs(archivePath);
+ expect(archive.suggestedFilename()).toBe('catalogo-web-r1.zip');
  await page.reload();
  await page.getByText('Verificar un catálogo HTML',{exact:true}).click();
+ await page.getByLabel('ZIP del catálogo',{exact:true}).setInputFiles(archivePath);
+ await expect(page.getByText('El HTML coincide con la ficha del ZIP.',{exact:false})).toContainText('REQ-R1-L1');
  await page.getByLabel('Archivo HTML del catálogo').setInputFiles(target);
  await page.getByRole('textbox',{name:'Huella SHA-256 guardada'}).fill('incorrecta');
  await page.getByRole('button',{name:'Comparar huella'}).click();
