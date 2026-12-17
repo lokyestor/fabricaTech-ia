@@ -215,20 +215,61 @@ pub fn recover_web_version(data: &Path, id: &str, revision: u64, commit: &str) -
     super::git_seed::history::recover(&|| checked_code_source(data,id),id,revision,commit)
 }
 
-// selected_parent must come from the native chooser after explicit approval.
-pub fn create_code_folder(data:&Path,selected_parent:&Path,id:&str)->Result<(),WorkspaceError>{
-    if !valid_project_id(id){return Err(WorkspaceError::Invalid);}
-    let parent=local_root(selected_parent)?;
-    // Do not nest projects or create outputs within the app's own profile.
-    if parent.ancestors().any(|p|p.file_name().and_then(|n|n.to_str()).is_some_and(|n|n.starts_with("fabricatech-local-")))
-        || checked_root(data).is_ok_and(|profile|parent.starts_with(profile)){
+/// Resolve a native folder selection without creating anything. The canonical
+/// destination is used inside the native confirmation, not sent back to the webview.
+pub fn inspect_code_destination(data: &Path, selected_parent: &Path, id: &str) -> Result<PathBuf, WorkspaceError> {
+    if !valid_project_id(id) { return Err(WorkspaceError::Invalid); }
+    let parent = local_root(selected_parent)?;
+    if parent.parent().is_none()
+        || parent.ancestors().any(|p| p.file_name().and_then(|n|n.to_str()).is_some_and(|n| n.starts_with("fabricatech-local-")))
+        || checked_root(data).is_ok_and(|profile| parent.starts_with(profile))
+        || protected_code_parent(&parent)
+    {
         return Err(WorkspaceError::Destination);
     }
-    let root=parent.join(worktree_name(id));
-    if let Some(link)=load_code_link(data,id)?{
-        if link.root!=root{return Err(WorkspaceError::DifferentProject);}
-        return check_code_root(&root,id).map_err(|_|WorkspaceError::WorktreeUnavailable);
+    let root = parent.join(worktree_name(id));
+    if let Some(link) = load_code_link(data, id)? {
+        if link.root != root { return Err(WorkspaceError::DifferentProject); }
+        check_code_root(&root, id).map_err(|_| WorkspaceError::WorktreeUnavailable)?;
+    } else {
+        match fs::symlink_metadata(&root) {
+            // A valid prior folder can be reattached. Unrelated files and directories are never reused.
+            Ok(_) => check_code_root(&root, id).map_err(|_| WorkspaceError::CheckpointConflict)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
     }
+    Ok(root)
+}
+
+#[cfg(windows)]
+fn protected_code_parent(parent: &Path) -> bool {
+    use std::path::Component;
+    let first = parent.components().find_map(|part| match part {
+        Component::Normal(name) => name.to_str(),
+        _ => None,
+    });
+    first.is_some_and(|name| ["Windows", "Program Files", "Program Files (x86)", "ProgramData",
+        "System Volume Information", "$Recycle.Bin"].iter().any(|reserved| name.eq_ignore_ascii_case(reserved)))
+        || ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"].iter()
+            .filter_map(std::env::var_os)
+            .filter_map(|path| fs::canonicalize(path).ok())
+            .any(|reserved| parent.starts_with(reserved))
+}
+
+#[cfg(not(windows))]
+fn protected_code_parent(parent: &Path) -> bool {
+    ["/bin", "/sbin", "/etc", "/dev", "/proc", "/sys", "/usr", "/boot", "/System", "/Library"]
+        .iter().any(|path| parent.starts_with(path))
+}
+
+// selected_parent must come from the native chooser after explicit approval.
+pub fn create_code_folder(data:&Path,selected_parent:&Path,id:&str)->Result<(),WorkspaceError>{
+    let root = inspect_code_destination(data, selected_parent, id)?;
+    let parent = root.parent().ok_or(WorkspaceError::Destination)?.to_path_buf();
+    if load_code_link(data,id)?.is_some(){ return Ok(()); }
+    // Probe the selected volume before creating the project directory or recording a link.
+    super::git_seed::check_publication_storage(&parent)?;
     let store=store_dir_named(data,true,WORKTREE_STORE)?.ok_or(WorkspaceError::Destination)?;
     let record=serde_json::to_vec(&FolderLink{schema:1,project_id:id.into(),root:root.clone()}).map_err(|_|WorkspaceError::Invalid)?;
     if record.len()>MAX_RECORD{return Err(WorkspaceError::Invalid);}
@@ -284,6 +325,35 @@ mod code_tests {
         }
     }
     impl Drop for Scratch {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+
+    #[test]
+    fn code_destination_preview_is_read_only_and_rejects_an_unrelated_folder() {
+        let dir = Scratch::new();
+        let data = dir.0.join("data");
+        let selected = dir.0.join("proyectos");
+        fs::create_dir(&selected).unwrap();
+        let parent = fs::canonicalize(&selected).unwrap();
+        let target = parent.join(worktree_name(A));
+        assert_eq!(inspect_code_destination(&data, &selected, A).unwrap(), target);
+        assert!(!data.exists());
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        let volume_root = parent.ancestors().last().unwrap();
+        assert!(matches!(inspect_code_destination(&data, volume_root, A), Err(WorkspaceError::Destination)));
+
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("conservar.txt"), "original").unwrap();
+        assert!(matches!(inspect_code_destination(&data, &selected, A), Err(WorkspaceError::CheckpointConflict)));
+        assert!(matches!(create_code_folder(&data, &selected, A), Err(WorkspaceError::CheckpointConflict)));
+        assert_eq!(fs::read_to_string(target.join("conservar.txt")).unwrap(), "original");
+        assert!(!data.exists());
+        fs::remove_file(target.join("conservar.txt")).unwrap();
+        fs::remove_dir(&target).unwrap();
+
+        create_code_folder(&data, &selected, A).unwrap();
+        assert_eq!(inspect_code_destination(&data, &selected, A).unwrap(), target);
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+        assert!(target.join("codigo").is_dir());
+    }
 
     #[test]
     fn persists_two_isolated_code_folders_and_keeps_existing_files() {

@@ -104,6 +104,10 @@ fn prove_publication(
     result.map_err(|_| WorkspaceError::CheckpointStorage)
 }
 
+pub(crate) fn check_publication_storage(source: &Path) -> Result<(), WorkspaceError> {
+    prove_publication(source, |from, to| fs::hard_link(from, to))
+}
+
 fn check_seed_destination(source: &Path, project_id: &str) -> Result<(), WorkspaceError> {
     for entry in fs::read_dir(source)? {
         // Coexist only with a verified list history for this project. A directory
@@ -178,9 +182,7 @@ fn checkpoint_with(
 }
 
 pub(super) fn seed(check: &impl Fn() -> Result<PathBuf, WorkspaceError>, project_id: &str) -> Result<String, WorkspaceError> {
-    checkpoint_with(check, Some(project_id), |source| {
-        prove_publication(source, |from, to| fs::hard_link(from, to))
-    })?.ok_or(WorkspaceError::CheckpointConflict)
+    checkpoint_with(check, Some(project_id), check_publication_storage)?.ok_or(WorkspaceError::CheckpointConflict)
 }
 
 pub(super) fn inspect(check: &impl Fn() -> Result<PathBuf, WorkspaceError>) -> Result<Option<String>, WorkspaceError> {

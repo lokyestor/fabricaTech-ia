@@ -50,7 +50,7 @@ export function CodeFolder({project,update}:{project:LocalProject;update:(state:
  {notice&&<Notice>{notice}</Notice>}
  {error&&!open&&<><Notice error>{error}</Notice><button type="button" className="button" disabled={busy} onClick={()=>void inspect()}>Volver a comprobar</button></>}
  {open&&<Modal title="Preparar carpeta del código" close={()=>{if(!busy){setOpen(false);setError('');}}}>
- <p>Elige una carpeta local. FábricaTech creará dentro una subcarpeta exclusiva de este proyecto; no reemplazará archivos existentes.</p>
+ <p>Elige una carpeta local. Antes de crear la subcarpeta del proyecto, podrás revisar y confirmar su ubicación exacta. No se reemplazarán archivos existentes.</p>
  {error&&<Notice error>{error}</Notice>}
  <button type="button" className="button primary" disabled={busy} onClick={()=>void choose()}>Elegir carpeta principal</button>
  </Modal>}

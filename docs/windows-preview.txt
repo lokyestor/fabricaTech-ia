@@ -104,3 +104,10 @@ Verificación de arranque en GitHub Actions:
 - El job abre el mismo ejecutable que prepara para publicar, verifica su huella y espera su ventana principal en Windows.
 - Lo cierra y lo vuelve a abrir usando un perfil temporal de WebView2. El job no publica el ZIP si falla esta prueba.
 - No prueba clics, guardado o recuperación de proyectos ni diálogos nativos. Para eso, conserva la prueba manual.
+
+Selección de la carpeta de código:
+- Usa una carpeta ficticia. Tras elegirla, revisa la ruta final y cancela:
+  la subcarpeta del proyecto no debe existir. Repite y confirma.
+- La comprobación de escritura y enlaces no guarda datos del proyecto;
+  no debe quedar ninguna carpeta temporal de comprobación. Un destino que
+  ya contiene archivos de otro proyecto no debe modificarse.

@@ -112,7 +112,16 @@ async fn workspace_create_code_folder(app:AppHandle,state:State<'_,FolderLinksLo
     tauri::async_runtime::spawn_blocking(move || {
         let Some(folder)=app.dialog().file().set_title("Elige dónde crear la carpeta del código").blocking_pick_folder() else{return Ok(None);};
         let parent=folder.into_path().map_err(|_|"Elige una carpeta local.".to_string())?;
+        let destination = {
+            let _guard = lock.0.lock().map_err(|_| "No se pudo comprobar el destino de código.".to_string())?;
+            folder_links::inspect_code_destination(&data, &parent, &project_id).map_err(|e| e.to_string())?
+        };
+        let message = format!("Carpeta final:\n{}\n\nSe comprobará que el disco permita guardar sin sobrescribir. No se reemplazarán archivos.", destination.display());
+        if !confirm_checkpoint(&app, "Confirmar carpeta del código", &message) { return Ok(None); }
         let _guard=lock.0.lock().map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?;
+        if folder_links::inspect_code_destination(&data, &parent, &project_id).map_err(|e| e.to_string())? != destination {
+            return Err("Cambió la carpeta seleccionada. No se creó la carpeta de código.".into());
+        }
         folder_links::create_code_folder(&data,&parent,&project_id).map_err(|e|e.to_string())?;
         Ok(Some(true))
     }).await.map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?
