@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {readFile,writeFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 import {BlobReader,TextWriter,ZipReader,type FileEntry} from "@zip.js/zip.js/index-native.js";
@@ -799,6 +800,23 @@ test('genera un catálogo que busca por nombre sin conexión desde un requisito 
  const target=testInfo.outputPath('catalogo.html');
  await download.saveAs(target);
  const html=await readFile(target,'utf8');
+ const expected=createHash('sha256').update(await readFile(target)).digest('hex');
+ await expect(page.getByRole('textbox',{name:'Huella SHA-256 de la descarga'})).toHaveValue(expected);
+ await expect(page.getByText('Última descarga solicitada:',{exact:false})).toContainText('REQ-R1-L1');
+ await page.reload();
+ await page.getByText('Verificar un catálogo HTML',{exact:true}).click();
+ await page.getByLabel('Archivo HTML del catálogo').setInputFiles(target);
+ await page.getByRole('textbox',{name:'Huella SHA-256 guardada'}).fill('incorrecta');
+ await page.getByRole('button',{name:'Comparar huella'}).click();
+ await expect(page.getByRole('alert')).toContainText('64 caracteres');
+ await page.getByRole('textbox',{name:'Huella SHA-256 guardada'}).fill(expected);
+ await page.getByRole('button',{name:'Comparar huella'}).click();
+ await expect(page.getByText('La huella coincide:',{exact:false})).toBeVisible();
+ await page.getByLabel('Archivo HTML del catálogo').setInputFiles({
+  name:'catalogo.html',mimeType:'text/html',buffer:Buffer.from(html.replace('Pan</li>','Sal</li>')),
+ });
+ await page.getByRole('button',{name:'Comparar huella'}).click();
+ await expect(page.getByRole('alert')).toContainText('La huella no coincide');
  expect(html).not.toContain('Aceptar pagos');
  expect(html).not.toContain('Una tienda de ejemplo.');
  const ctx=await browser.newContext({offline:true});

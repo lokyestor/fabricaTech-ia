@@ -3,17 +3,22 @@ import {Card,Modal,Notice} from '../components';
 import {LocalFailure,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
 import {currentPolicyReview} from './policy';
+import {CatalogIntegrity} from './catalog-integrity-view';
+import {sha256Hex} from './reference-package';
 import {catalogRequirement,catalogSource,makeCatalogPage} from './catalog-recipe';
 
 export function CatalogCard({project,update}:{project:LocalProject;update:(state:LocalState)=>void}){
  const [snapshot,setSnapshot]=useState<LocalProject|null>(null),[rows,setRows]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
+ const [receipt,setReceipt]=useState<{id:string;revision:number;hash:string}|null>(null);
  const source=catalogSource(project),prepared=snapshot&&catalogSource(snapshot);
  async function download(){
   if(!snapshot||!prepared||busy)return;
   setBusy(true);setError('');
   try{
    const html=await makeCatalogPage(snapshot,rows);
+   const bytes=new TextEncoder().encode(html);
+   const hash=await sha256Hex(bytes);
    const state=await indexedProjects.read();
    const latest=state.projects.find(p=>p.id===snapshot.id);
    const current=latest&&catalogSource(latest);
@@ -23,9 +28,10 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
     setStatus('No se descargó el catálogo: el proyecto o su política cambió. Conservé los productos en esta pantalla; vuelve a preparar el catálogo con la revisión vigente.');
     return;
    }
-   const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+   const url=URL.createObjectURL(new Blob([bytes],{type:'text/html;charset=utf-8'}));
    const a=document.createElement('a');a.href=url;a.download='catalogo-web-r'+prepared.revision+'.html';
    a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+   setReceipt({id:prepared.requirementId,revision:prepared.revision,hash});
    setSnapshot(null);setRows('');setStatus('Descarga solicitada. Abre el HTML en tu navegador para buscar productos.');
   }catch(e){setError(e instanceof LocalFailure?e.message:'No se pudo generar el catálogo.');}
   finally{setBusy(false);}
@@ -36,6 +42,13 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
   {source?<button type="button" className="button" onClick={()=>{setSnapshot(project);setError('');setStatus('');}}>Preparar catálogo web</button>:
     <p className="muted">Confirma una sola línea con «{catalogRequirement}» (sin punto final) y guarda la revisión de política local.</p>}
   {status&&<Notice>{status}</Notice>}
+ {receipt&&<div className="local-copy-change">
+  <p>Última descarga solicitada: revisión {receipt.revision} · {receipt.id} · receta Catálogo v1.</p>
+  <p>Guarda esta huella por separado para detectar cambios en el HTML.</p>
+  <label htmlFor="catalog-download-hash">Huella SHA-256 de la descarga</label>
+  <input id="catalog-download-hash" type="text" readOnly value={receipt.hash} onFocus={e=>e.target.select()}/>
+ </div>}
+ <CatalogIntegrity/>
   {prepared&&<Modal title="Preparar catálogo web" close={()=>{if(!busy){setSnapshot(null);setRows('');}}}>
    <p>Revisión {prepared.revision} · {prepared.requirementId}. Se incluirán el nombre del proyecto y estos productos en el HTML. No se guarda el listado en el proyecto.</p>
    <label className="field" htmlFor="catalog-products">Productos, uno por línea</label>
