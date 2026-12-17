@@ -75,4 +75,15 @@ PRUEBA OPCIONAL: CATALOGO CON BUSCADOR Y FICHA
   resultado del verificador de ZIP solo comprueba que sus dos archivos
   coincidan entre si, no certifica origen ni autoria.
 
+PRUEBA OPCIONAL: RESPALDAR EL HISTORIAL DEL CATALOGO
+
+- En el proyecto de prueba, guarda al menos una version local del catalogo.
+- En Versiones guardadas del catalogo, descarga el respaldo JSON y guardalo
+  en privado: el archivo contiene los nombres de los productos.
+- En un perfil limpio, abre la carpeta del mismo proyecto para conservar
+  su identificador. La revision que abras debe incluir las del respaldo.
+- En Versiones guardadas del catalogo, selecciona el JSON, revisa la cantidad
+  de versiones y confirma la recuperacion. Descarga una copia de una version
+  y verifica su ZIP. Repetir la importacion no debe sobrescribir lo guardado.
+
 Una compilacion correcta no equivale a una prueba de apertura en tu equipo.

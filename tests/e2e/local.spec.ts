@@ -942,3 +942,60 @@ test('guarda dos versiones del catálogo en el proyecto y recupera la primera co
  expect(copies.sort()).toEqual(['Café tostado','Té verde']);
  await expect(page.getByText('Versión 2 · revisión 1 · 1 producto · Última guardada')).toBeVisible();
 });
+
+test('el respaldo del catálogo recupera el mismo proyecto en otro perfil sin reemplazar versiones',async({page,browser},testInfo)=>{
+ await page.goto('/#/local/crear');
+ await fillBrief(page,'Catálogo portable');
+ await page.getByRole('textbox',{name:'Qué debe hacer'}).fill('Buscar productos por nombre');
+ await page.getByRole('button',{name:'Guardar proyecto local',exact:true}).click();
+ await page.getByRole('button',{name:'Revisar requisitos'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:/Confirmar 1 requisito/}).click();
+ await page.getByRole('button',{name:'Revisar política local'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Guardar revisión de política'}).click();
+ await page.getByRole('button',{name:'Preparar catálogo web'}).click();
+ await page.getByRole('dialog').getByRole('textbox',{name:'Productos, uno por línea'}).fill('Té verde');
+ await page.getByRole('button',{name:'Guardar como nueva versión local'}).click();
+ await expect(page.getByText('Versión guardada en este perfil.')).toBeVisible();
+ await page.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+ const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar respaldo del historial'}).click()]);
+ const path=testInfo.outputPath('historial.json');
+ await file.saveAs(path);
+ const {data:{projectId}}=JSON.parse(await readFile(path,'utf8'));
+ async function inspect(p:Page){
+  await p.getByLabel('Respaldo del historial del catálogo',{exact:true}).setInputFiles(path);
+  await expect(p.getByText('Respaldo verificado: 1 versión.',{exact:false})).toBeVisible();
+  await p.getByRole('button',{name:'Confirmar recuperación del historial'}).click();
+ }
+ await inspect(page);
+ await expect(page.getByRole('alert')).toContainText('No se reemplazó ni mezcló ninguna.');
+ const context=await browser.newContext();
+ try{
+  const clean=await context.newPage();
+  await clean.addInitScript((id:string)=>{
+   Object.defineProperty(window,'isTauri',{value:true});
+   Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+    invoke:async(command:string)=>{
+     if(command==='workspace_link_status'||command==='workspace_code_status')return false;
+     if(command!=='workspace_open_project_folder')throw Error('Comando no esperado');
+     const sourceRevision=1,savedAt='2026-12-16T17:00:00.000Z';
+     const payload={schema:1,sourceId:id,sourceRevision,savedAt,
+      brief:{name:'Catálogo portable',idea:'Una aplicación de catálogo.',audience:'Una tienda de ejemplo.',requirements:'Buscar productos por nombre',platform:'Web'}};
+     const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+     const sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+     return {latestRaw:JSON.stringify({kind:'fabricatech.project.snapshot',payload,sha256}),entries:[{revision:1,savedAt}],skipped:0};
+    }
+   }});
+  },projectId);
+  await clean.goto('/#/local');
+  await clean.getByRole('button',{name:'Abrir proyecto desde carpeta'}).click();
+  await clean.getByRole('button',{name:'Elegir carpeta de proyecto'}).click();
+  await clean.getByRole('button',{name:'Abrir revisión verificada'}).click();
+  await clean.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+  await expect(clean.getByText('Todavía no hay versiones del catálogo.')).toBeVisible();
+  await inspect(clean);
+  await expect(clean.getByText('Historial del catálogo recuperado en este perfil.')).toBeVisible();
+  await clean.reload();
+  await clean.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+  await expect(clean.getByText('Versión 1 · revisión 1 · 1 producto · Última guardada')).toBeVisible();
+ }finally{await context.close();}
+});

@@ -46,6 +46,16 @@ const catalogKey=(id:string)=>'catalog-v1:'+id;
 export const indexedCatalogs={
  read:(id:string)=>transact('readonly',(state,_,raw)=>
   state.projects.some(p=>p.id===id)?readCatalogVersions(raw):[],catalogKey(id)),
+ restore:(id:string,verified:CatalogVersion[])=>transact('readwrite',(state,store,raw)=>{
+  const project=state.projects.find(p=>p.id===id);
+  const next=readCatalogVersions(verified);
+  if(!project||!next.length||next.some(row=>row.receipt.revision>project.revision))
+   throw new LocalFailure('INVALID','Abre una revisión del mismo proyecto que incluya las revisiones del respaldo.');
+  if(readCatalogVersions(raw).length)
+   throw new LocalFailure('CONFLICT','El proyecto ya tiene versiones locales. No se reemplazó ni mezcló ninguna.');
+  store.add(next,catalogKey(id));
+  return next;
+ },catalogKey(id)),
  save:(snapshot:LocalProject,products:string[],receipt:CatalogReceipt)=>
   transact('readwrite',(state,store,raw)=>{
    if(!sameCatalogApproval(snapshot,state.projects.find(p=>p.id===snapshot.id)))

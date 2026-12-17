@@ -4,6 +4,7 @@ import {LocalFailure,type LocalProject,type LocalState} from './core';
 import {indexedCatalogs,indexedProjects} from './indexed-db';
 import {rebuildCatalogVersion,sameCatalogApproval,type CatalogVersion} from './catalog-history';
 import {createCatalogReceipt,type CatalogReceipt} from './catalog-receipt';
+import {makeCatalogBackup,maxCatalogBackupBytes,readCatalogBackup} from './catalog-backup';
 import {makeCatalogPackage} from './catalog-package';
 import {CatalogIntegrity} from './catalog-integrity-view';
 import {sha256Hex} from './reference-package';
@@ -39,6 +40,38 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    setStatus('Copia de la versión '+version+' solicitada. No cambió la última guardada.');
   }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo recuperar el catálogo.');}
   finally{setHistoryBusy(false);}
+ }
+ const [backup,setBackup]=useState<CatalogVersion[]|null>(null);
+ async function exportBackup(){
+  if(historyBusy)return;
+  setHistoryBusy(true);setHistoryError('');
+  try{
+   const latest=await indexedCatalogs.read(project.id);setVersions(latest);
+   const bytes=await makeCatalogBackup(project.id,latest);
+   downloadLocal(new Blob([bytes],{type:'application/json'}),'historial-catalogo.json');
+   setStatus('Descarga solicitada para el respaldo del historial.');
+  }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo crear el respaldo.');}
+  finally{setHistoryBusy(false);}
+ }
+ async function inspectBackup(file:File){
+  if(historyBusy)return;
+  setHistoryBusy(true);setHistoryError('');setBackup(null);
+  try{
+   if(file.size<1||file.size>maxCatalogBackupBytes)throw new LocalFailure('INVALID','El respaldo supera el tamaño permitido o está vacío.');
+   const verified=await readCatalogBackup(new Uint8Array(await file.arrayBuffer()),project.id);
+   setBackup(verified);
+  }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo leer el respaldo.');}
+  finally{setHistoryBusy(false);}
+ }
+ async function restoreBackup(){
+  if(!backup||historyBusy)return;
+  setHistoryBusy(true);setHistoryError('');
+  try{
+   setVersions(await indexedCatalogs.restore(project.id,backup));
+   setStatus('Historial del catálogo recuperado en este perfil.');setBackup(null);
+  }catch(e){
+   setHistoryError(e instanceof LocalFailure?e.message:'No se pudo recuperar el respaldo.');setBackup(null);
+  }finally{setHistoryBusy(false);}
  }
  const source=catalogSource(project),prepared=snapshot&&catalogSource(snapshot);
  async function download(format:'html'|'zip'|'save'){
@@ -100,6 +133,18 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
    <p>Versión {row.version} · revisión {row.receipt.revision} · {row.products.length} {row.products.length===1?'producto':'productos'}{row===versions.at(-1)?' · Última guardada':''}</p>
    <button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void recover(row.version)}>Descargar copia de la versión {row.version}</button>
   </li>)}</ol>}
+  {!!versions.length&&<button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void exportBackup()}>Descargar respaldo del historial</button>}
+  <p>El respaldo contiene nombres y productos. Guárdalo como archivo privado. Para recuperarlo, abre el mismo proyecto en otro perfil, sin versiones locales.</p>
+  <label htmlFor="catalog-history-backup">Respaldo del historial del catálogo</label>
+  <input id="catalog-history-backup" type="file" accept=".json,application/json" disabled={historyBusy||busy} onChange={e=>{
+   const file=e.currentTarget.files?.[0];e.currentTarget.value='';
+   if(file)void inspectBackup(file);
+  }}/>
+  {backup&&<div>
+   <p>Respaldo verificado: {backup.length} {backup.length===1?'versión':'versiones'}. La recuperación no reemplaza un historial existente.</p>
+   <button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void restoreBackup()}>Confirmar recuperación del historial</button>
+   <button type="button" className="button" disabled={historyBusy} onClick={()=>setBackup(null)}>Descartar respaldo preparado</button>
+  </div>}
   {historyError&&<Notice error>{historyError}</Notice>}
  </details>
   {prepared&&<Modal title="Preparar catálogo web" close={()=>{if(!busy){setSnapshot(null);setRows('');}}}>
