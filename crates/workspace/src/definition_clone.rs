@@ -453,7 +453,14 @@ pub(super) fn probe_relink_storage(folder: &Path) -> Result<(), WorkspaceError> 
 fn probe_relink_storage_with(
     folder: &Path, publish: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), WorkspaceError> {
-    let mut probe = OwnedDirectory::create(folder, &format!(".fabricatech-prueba-vinculo-{}", Uuid::new_v4()))
+    // OwnedDirectory compares canonical paths when checking its ownership.
+    // On Windows canonical paths can have a different prefix than a valid
+    // native path to the same directory (including the OS temporary folder).
+    if fs::symlink_metadata(folder).map_or(true, |meta| redirected(&meta) || !meta.is_dir()) {
+        return Err(WorkspaceError::CheckpointStorage);
+    }
+    let folder = crate::checked_root(folder).map_err(|_| WorkspaceError::CheckpointStorage)?;
+    let mut probe = OwnedDirectory::create(&folder, &format!(".fabricatech-prueba-vinculo-{}", Uuid::new_v4()))
         .map_err(|_| WorkspaceError::CheckpointStorage)?;
     let directory = probe.directory.clone();
     let token = Uuid::new_v4().to_string();
@@ -639,6 +646,28 @@ mod tests {
         assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
         let fail = |_: &Path, _: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
         assert!(matches!(probe_relink_storage_with(&c.dest, fail), Err(WorkspaceError::CheckpointStorage)));
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn relink_probe_resolves_valid_noncanonical_paths_before_writing() {
+        let c = Case::new();
+        let nested = c.dest.join("subcarpeta");
+        fs::create_dir(&nested).unwrap();
+        let alternate = nested.join("..");
+        assert_eq!(fs::canonicalize(&alternate).unwrap(), fs::canonicalize(&c.dest).unwrap());
+        probe_relink_storage(&alternate).unwrap();
+        assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&nested).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relink_probe_refuses_a_redirected_parent() {
+        let c = Case::new();
+        let alias = c.root.join("desvio");
+        std::os::unix::fs::symlink(&c.dest, &alias).unwrap();
+        assert!(matches!(probe_relink_storage(&alias), Err(WorkspaceError::CheckpointStorage)));
         assert_eq!(fs::read_dir(&c.dest).unwrap().count(), 0);
     }
 
