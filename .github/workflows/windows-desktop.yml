@@ -76,3 +76,10 @@ jobs:
           path: ${{ runner.temp }}/fabricatech-preview/
           if-no-files-found: error
           retention-days: 14
+      - name: Diagnosticar apertura y cancelación del selector nativo
+        shell: powershell
+        timeout-minutes: 4
+        continue-on-error: true
+        env:
+          PREVIEW_DIR: ${{ runner.temp }}/fabricatech-preview
+        run: ./tests/windows/packaged-folder-picker.ps1 -PreviewDir $env:PREVIEW_DIR

@@ -50,3 +50,10 @@ cambio de vínculo: en una copia ficticia de NTFS quita temporalmente el permiso
 para crear archivos y carpetas, verifica que el vínculo original se conserva,
 restaura el permiso y comprueba que el cambio a la copia funciona. Esto prueba
 el núcleo con permisos del sistema, no la interacción con un selector nativo.
+
+Hay un diagnóstico independiente en el runner Windows que usa el ejecutable
+empaquetado y un perfil vacío de WebView2. Intenta abrir y cerrar dos veces el
+selector nativo desde «Abrir proyecto desde carpeta», sin elegir una carpeta.
+Si no puede observar el diálogo por accesibilidad, conserva el resultado del
+diagnóstico como no aprobado. Aun en verde, no prueba seleccionar un destino
+ni confirmar el cambio de vínculo.
