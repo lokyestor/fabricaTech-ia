@@ -56,7 +56,9 @@ empaquetado y un perfil vacío de WebView2. Intenta abrir y cerrar dos veces el
 selector nativo desde «Abrir proyecto desde carpeta», sin elegir una carpeta.
 Después inicia el selector en la carpeta estándar Documentos, elige por
 accesibilidad el elemento exclusivo del proyecto ficticio, espera el botón
-visible de aceptación dentro del mismo diálogo, abre su revisión cuatro y
-comprueba que sus archivos no cambiaron. Los hitos se registran por separado: si solo se
+visible de aceptación dentro del mismo diálogo. Si no aparece en el árbol
+de accesibilidad, solo se prueba el botón nativo que pertenece a esa ventana
+y tiene nombre, tipo y estado verificados. El diagnóstico intenta abrir la
+revisión cuatro y comprueba que sus archivos no cambiaron. Los hitos se registran por separado: si solo se
 observa la cancelación, no se presenta la selección como aprobada. Aun en
 verde, este diagnóstico no prueba confirmar el cambio de vínculo.

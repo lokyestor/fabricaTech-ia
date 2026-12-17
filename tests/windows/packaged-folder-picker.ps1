@@ -21,6 +21,87 @@ if (-not $title) { throw 'La ventana principal no tiene nombre en la configuraci
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class FabricatechPickerButtons {
+    private const uint Bounded = 3; // SMTO_BLOCK | SMTO_ABORTIFHUNG
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
+    private delegate bool ChildCallback(IntPtr child, IntPtr unused);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, ChildCallback callback, IntPtr unused);
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int capacity);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendTextMessage(IntPtr window, uint message, UIntPtr wparam, StringBuilder text, uint flags, uint ms, out UIntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessage(IntPtr window, uint message, UIntPtr wparam, IntPtr lparam, uint flags, uint ms, out UIntPtr result);
+
+    private static string ClassName(IntPtr window) {
+        var text = new StringBuilder(128);
+        GetClassName(window, text, text.Capacity);
+        return text.ToString();
+    }
+
+    private static bool IsOwned(IntPtr window, int pid) {
+        uint process;
+        return window != IntPtr.Zero && GetWindowThreadProcessId(window, out process) != 0 && process == (uint)pid;
+    }
+
+    private static bool AcceptsFolder(IntPtr dialog, IntPtr child, int pid) {
+        if (!IsOwned(child, pid) || !IsChild(dialog, child) || GetDlgCtrlID(child) != 1 ||
+            !String.Equals(ClassName(child), "Button", StringComparison.OrdinalIgnoreCase) ||
+            !IsWindowEnabled(child) || !IsWindowVisible(child)) return false;
+        var text = new StringBuilder(128);
+        UIntPtr result;
+        if (SendTextMessage(child, 0x000D, (UIntPtr)(uint)text.Capacity, text, Bounded, 800, out result) == IntPtr.Zero) {
+            return false;
+        }
+        string name = text.ToString().Replace("&", "").Trim();
+        string[] accept = { "Select Folder", "Choose Folder", "Seleccionar carpeta", "Elegir carpeta", "Open", "Abrir", "OK", "Aceptar" };
+        return Array.Exists(accept, label => String.Equals(label, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static IntPtr FindAccept(IntPtr dialog, int pid) {
+        if (!IsOwned(dialog, pid) || ClassName(dialog) != "#32770") return IntPtr.Zero;
+        // IDOK can sit inside a nested panel. Never search outside this dialog.
+        var direct = GetDlgItem(dialog, 1);
+        if (AcceptsFolder(dialog, direct, pid)) return direct;
+        int seen = 0;
+        int candidates = 0;
+        var found = IntPtr.Zero;
+        EnumChildWindows(dialog, (child, unused) => {
+            if (++seen > 400) return false;
+            if (AcceptsFolder(dialog, child, pid)) {
+                found = child;
+                if (++candidates > 1) return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return candidates == 1 && seen <= 400 ? found : IntPtr.Zero;
+    }
+
+    public static string InspectAccept(IntPtr dialog, int pid) {
+        if (!IsOwned(dialog, pid)) return "selector ajeno o no disponible";
+        var child = GetDlgItem(dialog, 1);
+        if (!IsOwned(child, pid)) return "IDOK no disponible en " + ClassName(dialog);
+        return String.Format("IDOK: class={0}, parent={1}, enabled={2}, visible={3}",
+            ClassName(child), IsChild(dialog, child), IsWindowEnabled(child), IsWindowVisible(child));
+    }
+
+    public static bool ClickAccept(IntPtr dialog, int pid, IntPtr expected) {
+        var child = FindAccept(dialog, pid);
+        if (child == IntPtr.Zero || child != expected) return false;
+        UIntPtr result;
+        return SendMessage(child, 0x00F5, UIntPtr.Zero, IntPtr.Zero, Bounded, 1500, out result) != IntPtr.Zero;
+    }
+}
+'@
 
 # No debugger, global keystrokes, arbitrary desktop clicks, or real projects.
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP ('fabricatech-picker-' + [guid]::NewGuid().ToString('N'))
@@ -221,16 +302,31 @@ try {
     $item.Select()
     [void](Wait-Ui { $item.Current.IsSelected } 'seleccion de la fila de la carpeta ficticia')
     Write-Host 'Fila de la carpeta ficticia seleccionada por accesibilidad.'
+    $pickerHandle = [IntPtr]$picker.Current.NativeWindowHandle
+    if ($pickerHandle -eq $mainWindowHandle) { throw 'Se esperaba una ventana de selector independiente.' }
     try {
-        $select = Wait-Ui { Get-PickerAcceptButton $picker } 'boton visible para aceptar la carpeta seleccionada'
+        $select = Wait-Ui {
+            $uia = Get-PickerAcceptButton $picker
+            if ($uia) { return @{ Automation = $uia; Native = [IntPtr]::Zero } }
+            $native = [FabricatechPickerButtons]::FindAccept($pickerHandle, $process.Id)
+            if ($native -ne [IntPtr]::Zero) { return @{ Automation = $null; Native = $native } }
+        } 'boton visible para aceptar la carpeta seleccionada'
     }
     catch {
         Write-PickerButtonInventory $picker
+        Write-Host ([FabricatechPickerButtons]::InspectAccept($pickerHandle, $process.Id))
         throw
     }
     if (-not $item.Current.IsSelected) { throw 'La fila ficticia dejo de estar seleccionada.' }
-    Write-Host ("Boton de seleccion verificado: {0} (id {1})." -f $select.Current.Name, $select.Current.AutomationId)
-    Invoke-Control $select
+    if ($select.Automation) {
+        Write-Host ("Boton de seleccion verificado: {0} (id {1})." -f $select.Automation.Current.Name, $select.Automation.Current.AutomationId)
+        Invoke-Control $select.Automation
+    } else {
+        Write-Host 'Boton de seleccion verificado por Windows: IDOK visible y habilitado, pertenece al mismo dialogo.'
+        if (-not [FabricatechPickerButtons]::ClickAccept($pickerHandle, $process.Id, $select.Native)) {
+            throw 'Windows no acepto la pulsacion verificada del boton del selector.'
+        }
+    }
     [void](Wait-Ui { -not (Find-OwnPicker) } 'cierre del selector al elegir la carpeta ficticia')
     $acceptName = 'Abrir revisi' + [char]0x00f3 + 'n verificada'
     $accept = Wait-Ui { Get-EnabledControl $acceptName $button } 'vista previa de una copia valida'
