@@ -92,7 +92,7 @@ impl std::fmt::Display for WorkspaceError {
             Self::WorktreeUnavailable => "La carpeta de código no está disponible o su identidad cambió. No se escribió nada.",
             Self::CheckpointStorage => "La carpeta no permite guardar el punto de control sin sobrescribir. En Windows, elige una carpeta local en NTFS con permiso de escritura.",
             Self::CapacityUnavailable => "No se pudo comprobar el espacio del destino. Elige otra carpeta local.",
-            Self::InsufficientCapacity => "El destino no tiene el espacio mínimo para preparar la carpeta de código (1 MiB).",
+            Self::InsufficientCapacity => "El destino no tiene el espacio mínimo para preparar la carpeta del proyecto (1 MiB).",
             Self::CheckpointConflict => "La carpeta de código ya tiene contenido o el punto de control no coincide. No se reemplazó nada.",
             Self::LinkedFolderUnavailable => "La carpeta vinculada no está disponible o cambió. Selecciónala otra vez.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",

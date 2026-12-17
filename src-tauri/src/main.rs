@@ -58,7 +58,17 @@ async fn workspace_link_folder(app: AppHandle, state: State<'_, FolderLinksLock>
     tauri::async_runtime::spawn_blocking(move || {
         let Some(folder)=app.dialog().file().set_title("Elige dónde guardar las revisiones de este proyecto").blocking_pick_folder() else { return Ok(None); };
         let path=folder.into_path().map_err(|_|"Elige una carpeta local.".to_string())?;
+        let destination = {
+            let _guard = lock.0.lock().map_err(|_| "No se pudo comprobar la carpeta de revisiones.".to_string())?;
+            folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())?
+        };
+        let space = folder_links::definition_destination_free_mib(&destination).map_err(|e| e.to_string())?;
+        let message = format!("Carpeta de revisiones:\n{}\nEspacio disponible: {space} MiB.\n\nSe guardará una copia de la revisión actual y se recordará esta carpeta para futuras revisiones. No se borrarán copias anteriores.", destination.join(".assembler").display());
+        if !confirm_checkpoint(&app, "Confirmar carpeta de revisiones", &message) { return Ok(None); }
         let _guard=lock.0.lock().map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?;
+        if folder_links::inspect_definition_destination(&data, &path, &project_id).map_err(|e| e.to_string())? != destination {
+            return Err("Cambió la carpeta seleccionada. No se activó el guardado.".into());
+        }
         folder_links::activate(&data,&path,&project_id,&raw).map_err(|e|e.to_string())?;
         Ok(Some(true))
     }).await.map_err(|_|"No se pudo activar el guardado en carpeta.".to_string())?
@@ -117,7 +127,7 @@ async fn workspace_create_code_folder(app:AppHandle,state:State<'_,FolderLinksLo
             folder_links::inspect_code_destination(&data, &parent, &project_id).map_err(|e| e.to_string())?
         };
         let space = folder_links::code_destination_free_mib(&destination).map_err(|e| e.to_string())?;
-        let message = format!("Carpeta final:\n{}\nEspacio disponible: {space} MiB. Mínimo para preparar la carpeta: {} MiB.\n\nNo incluye dependencias ni compilaciones. No se reemplazarán archivos.", destination.display(), folder_links::CODE_BOOTSTRAP_MIN_MIB);
+        let message = format!("Carpeta final:\n{}\nEspacio disponible: {space} MiB. Mínimo para preparar la carpeta: {} MiB.\n\nNo incluye dependencias ni compilaciones. No se reemplazarán archivos.", destination.display(), folder_links::WORKSPACE_BOOTSTRAP_MIN_MIB);
         if !confirm_checkpoint(&app, "Confirmar carpeta del código", &message) { return Ok(None); }
         let _guard=lock.0.lock().map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?;
         if folder_links::inspect_code_destination(&data, &parent, &project_id).map_err(|e| e.to_string())? != destination {

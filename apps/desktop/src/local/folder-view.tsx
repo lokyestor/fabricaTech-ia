@@ -115,7 +115,7 @@ export function LinkedFolder({project,note,onNote}:{project:LocalProject;note:Fo
  </div>
  {note&&<Notice error={note.error}>{note.text}</Notice>}
  {confirm&&<Modal title="Activar guardado de revisiones en carpeta" close={()=>{if(!busy)setConfirm(false);}}>
- <p>Al elegir la carpeta se verifica la revisión actual. La app recuerda tu elección en este equipo. Cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
+ <p>Después de elegir la carpeta, podrás revisar la ruta y confirmar antes de guardar la revisión actual. La app recuerda tu elección en este equipo. Cada «Guardar cambios» intentará guardar una copia nueva de ese proyecto en esa carpeta, sin borrar las anteriores.</p>
  <p>Si una copia falla, la edición permanece guardada en la app y se muestra un aviso. No se guardan borradores ni cambios sin confirmar.</p>
  {linkError&&<Notice error>{linkError}</Notice>}
  <button type="button" className="button primary" disabled={busy} onClick={()=>void link()}>{busy?'Comprobando carpeta…':'Elegir carpeta para revisiones'}</button>

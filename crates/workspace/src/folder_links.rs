@@ -74,10 +74,64 @@ pub fn has_folder_link(data:&Path, id:&str)->Result<bool,WorkspaceError>{
     Ok(load_link(data,id)?.is_some())
 }
 
+/// Inspect a new definition link without creating files or recording a choice.
+pub fn inspect_definition_destination(data: &Path, selected_root: &Path, id: &str) -> Result<PathBuf, WorkspaceError> {
+    if !valid_project_id(id) { return Err(WorkspaceError::Invalid); }
+    let root = checked_workspace_parent(data, selected_root)?;
+    if let Some(folder) = definition_subfolder(&root)? {
+        let marker = folder.join(MANIFEST_NAME);
+        match fs::symlink_metadata(&marker) {
+            Ok(_) => check_manifest(&marker, id)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Before claiming an unmarked directory, verify each existing
+                // entry. Old manual snapshots are reusable only by their owner.
+                for (i, entry) in fs::read_dir(&folder)?.enumerate() {
+                    if i >= super::MAX_HISTORY_SNAPSHOTS { return Err(WorkspaceError::HistoryLimit); }
+                    let entry = entry?;
+                    if !entry.file_name().to_str().is_some_and(super::checkpoint_name) {
+                        return Err(WorkspaceError::Destination);
+                    }
+                    let (_, existing) = super::read_verified_snapshot(&entry.path())?;
+                    if existing.payload.source_id != id { return Err(WorkspaceError::DifferentProject); }
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(root)
+}
+
+fn definition_subfolder(root: &Path) -> Result<Option<PathBuf>, WorkspaceError> {
+    match fs::symlink_metadata(root.join(".assembler")) {
+        Ok(_) => canonical_child(root).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn definition_destination_free_mib(root: &Path) -> Result<u64, WorkspaceError> {
+    let folder = definition_subfolder(root)?;
+    check_bootstrap_capacity(folder.as_deref().unwrap_or(root), super::disk_space::available_bytes).map(|n| n / MIB)
+}
+
 // The caller must get selected_root from the user through the native chooser.
 pub fn activate(data:&Path, selected_root:&Path, id:&str, raw:&str)->Result<(),WorkspaceError>{
+    activate_with_capacity(data, selected_root, id, raw, super::disk_space::available_bytes)
+}
+
+fn activate_with_capacity(
+    data: &Path, selected_root: &Path, id: &str, raw: &str,
+    measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>,
+) -> Result<(), WorkspaceError> {
     if !valid_project_id(id)||raw.len()>LIMIT_BYTES||validate(raw)?.payload.source_id!=id{return Err(WorkspaceError::Invalid);}
-    let root=checked_root(selected_root)?;
+    let root = inspect_definition_destination(data, selected_root, id)?;
+    let folder = definition_subfolder(&root)?;
+    let probe = folder.as_deref().unwrap_or(&root);
+    check_bootstrap_capacity(probe, measure)?;
+    super::git_seed::check_publication_storage(probe)?;
+    if inspect_definition_destination(data, selected_root, id)? != root {
+        return Err(WorkspaceError::Destination);
+    }
     let store=store_dir(data,true)?.ok_or(WorkspaceError::Destination)?;
     let path=link_path(&store,id);
     // Never replace an unexpected or redirected record.
@@ -219,7 +273,23 @@ pub fn recover_web_version(data: &Path, id: &str, revision: u64, commit: &str) -
 /// destination is used inside the native confirmation, not sent back to the webview.
 pub fn inspect_code_destination(data: &Path, selected_parent: &Path, id: &str) -> Result<PathBuf, WorkspaceError> {
     if !valid_project_id(id) { return Err(WorkspaceError::Invalid); }
-    let parent = local_root(selected_parent)?;
+    let parent = checked_workspace_parent(data, selected_parent)?;
+    let root = parent.join(worktree_name(id));
+    if let Some(link) = load_code_link(data, id)? {
+        if link.root != root { return Err(WorkspaceError::DifferentProject); }
+        check_code_root(&root, id).map_err(|_| WorkspaceError::WorktreeUnavailable)?;
+    } else {
+        match fs::symlink_metadata(&root) {
+            Ok(_) => check_code_root(&root, id).map_err(|_| WorkspaceError::CheckpointConflict)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(root)
+}
+
+fn checked_workspace_parent(data: &Path, selected: &Path) -> Result<PathBuf, WorkspaceError> {
+    let parent = local_root(selected)?;
     if parent.parent().is_none()
         || parent.ancestors().any(|p| p.file_name().and_then(|n|n.to_str()).is_some_and(|n| n.starts_with("fabricatech-local-")))
         || checked_root(data).is_ok_and(|profile| parent.starts_with(profile))
@@ -227,19 +297,7 @@ pub fn inspect_code_destination(data: &Path, selected_parent: &Path, id: &str) -
     {
         return Err(WorkspaceError::Destination);
     }
-    let root = parent.join(worktree_name(id));
-    if let Some(link) = load_code_link(data, id)? {
-        if link.root != root { return Err(WorkspaceError::DifferentProject); }
-        check_code_root(&root, id).map_err(|_| WorkspaceError::WorktreeUnavailable)?;
-    } else {
-        match fs::symlink_metadata(&root) {
-            // A valid prior folder can be reattached. Unrelated files and directories are never reused.
-            Ok(_) => check_code_root(&root, id).map_err(|_| WorkspaceError::CheckpointConflict)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    Ok(root)
+    Ok(parent)
 }
 
 #[cfg(windows)]
@@ -263,12 +321,12 @@ fn protected_code_parent(parent: &Path) -> bool {
         .iter().any(|path| parent.starts_with(path))
 }
 
-pub const CODE_BOOTSTRAP_MIN_MIB: u64 = 1;
+pub const WORKSPACE_BOOTSTRAP_MIN_MIB: u64 = 1;
 const MIB: u64 = 1024 * 1024;
 
-fn check_code_capacity(parent: &Path, measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>) -> Result<u64, WorkspaceError> {
+fn check_bootstrap_capacity(parent: &Path, measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>) -> Result<u64, WorkspaceError> {
     let available = measure(parent)?;
-    if available < CODE_BOOTSTRAP_MIN_MIB * MIB {
+    if available < WORKSPACE_BOOTSTRAP_MIN_MIB * MIB {
         return Err(WorkspaceError::InsufficientCapacity);
     }
     Ok(available)
@@ -278,7 +336,7 @@ fn check_code_capacity(parent: &Path, measure: impl FnOnce(&Path) -> Result<u64,
 /// observed free space, not a reservation or an estimate for a specific stack.
 pub fn code_destination_free_mib(destination: &Path) -> Result<u64, WorkspaceError> {
     let parent = destination.parent().ok_or(WorkspaceError::Destination)?;
-    check_code_capacity(parent, super::disk_space::available_bytes).map(|n| n / MIB)
+    check_bootstrap_capacity(parent, super::disk_space::available_bytes).map(|n| n / MIB)
 }
 
 // selected_parent must come from the native chooser after explicit approval.
@@ -295,7 +353,7 @@ fn create_code_folder_with_capacity(
     let root = inspect_code_destination(data, selected_parent, id)?;
     let parent = root.parent().ok_or(WorkspaceError::Destination)?.to_path_buf();
     if load_code_link(data,id)?.is_some(){ return Ok(()); }
-    check_code_capacity(&parent, measure)?;
+    check_bootstrap_capacity(&parent, measure)?;
     // Probe the selected volume before creating the project directory or recording a link.
     super::git_seed::check_publication_storage(&parent)?;
     let store=store_dir_named(data,true,WORKTREE_STORE)?.ok_or(WorkspaceError::Destination)?;
@@ -355,14 +413,59 @@ mod code_tests {
     impl Drop for Scratch {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 
     #[test]
+    fn definition_preview_keeps_legacy_copies_and_rejects_foreign_claims() {
+        let temp = Scratch::new();
+        let data = temp.0.join("profile");
+        let selected = temp.0.join("revisiones");
+        fs::create_dir(&selected).unwrap();
+        let raw = include_str!("../../../tests/fixtures/native-snapshot.json");
+        let name = super::super::save_snapshot(&selected, raw).unwrap();
+        let file = selected.join(name);
+        let marker = selected.join(".assembler").join(MANIFEST_NAME);
+        assert_eq!(inspect_definition_destination(&data, &selected, A).unwrap(), fs::canonicalize(&selected).unwrap());
+        assert!(!marker.exists());
+        assert!(!data.exists());
+        assert!(matches!(inspect_definition_destination(&data, &selected, B), Err(WorkspaceError::DifferentProject)));
+        assert!(matches!(activate_with_capacity(&data, &selected, A, raw, |_| Ok(0)), Err(WorkspaceError::InsufficientCapacity)));
+        assert!(!data.exists());
+        assert!(!marker.exists());
+        assert_eq!(fs::read_to_string(&file).unwrap(), raw);
+
+        activate(&data, &selected, A, raw).unwrap();
+        assert!(has_folder_link(&data, A).unwrap());
+        assert!(matches!(inspect_definition_destination(&data, &selected, B), Err(WorkspaceError::DifferentProject)));
+        assert_eq!(fs::read_to_string(file).unwrap(), raw);
+        assert_eq!(save(&data, A, raw).unwrap(), Some(false));
+    }
+
+    #[test]
+    fn rejected_definition_target_keeps_the_previous_link() {
+        let temp = Scratch::new();
+        let data = temp.0.join("profile");
+        let prior = temp.0.join("actual");
+        let other = temp.0.join("ocupada");
+        fs::create_dir(&prior).unwrap();
+        fs::create_dir_all(other.join(".assembler")).unwrap();
+        let sentinel = other.join(".assembler").join("ajeno.txt");
+        fs::write(&sentinel, "no reemplazar").unwrap();
+        let raw = include_str!("../../../tests/fixtures/native-snapshot.json");
+        activate(&data, &prior, A, raw).unwrap();
+        assert!(matches!(activate(&data, &other, A, raw), Err(WorkspaceError::Destination)));
+        assert_eq!(fs::read_to_string(sentinel).unwrap(), "no reemplazar");
+        let selected = linked_catalog_root(&data, A).unwrap().unwrap();
+        assert_eq!(selected, fs::canonicalize(prior).unwrap());
+        assert!(!other.join(".assembler").join(MANIFEST_NAME).exists());
+    }
+
+    #[test]
     fn insufficient_or_unavailable_space_creates_neither_a_folder_nor_a_link() {
         let dir = Scratch::new();
         let data = dir.0.join("data");
         let parent = dir.0.join("proyectos");
         fs::create_dir(&parent).unwrap();
         let root = inspect_code_destination(&data, &parent, A).unwrap();
-        assert!(code_destination_free_mib(&root).unwrap() >= CODE_BOOTSTRAP_MIN_MIB);
-        let minimum = CODE_BOOTSTRAP_MIN_MIB * MIB;
+        assert!(code_destination_free_mib(&root).unwrap() >= WORKSPACE_BOOTSTRAP_MIN_MIB);
+        let minimum = WORKSPACE_BOOTSTRAP_MIN_MIB * MIB;
         assert!(matches!(create_code_folder_with_capacity(&data, &parent, A, |_| Ok(minimum - 1)),
             Err(WorkspaceError::InsufficientCapacity)));
         assert!(matches!(create_code_folder_with_capacity(&data, &parent, A, |_| Err(WorkspaceError::CapacityUnavailable)),

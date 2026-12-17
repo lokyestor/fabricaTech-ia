@@ -115,3 +115,11 @@ Selección de la carpeta de código:
 - Si el disco no permite consultar el espacio o tiene menos de 1 MiB
   disponible, no se crea la carpeta. El límite es solo para la preparación:
   no estima lo que necesitarán dependencias o compilaciones.
+
+Activación o cambio de la carpeta de revisiones:
+- Elige un destino ficticio en Estado y revisión. Revisa la ruta final
+  .assembler y el espacio disponible. Cancela: el vínculo anterior y las
+  copias previas deben permanecer intactos. Repite y confirma.
+- La carpeta de otro proyecto o una .assembler ajena sin identificar no
+  se adopta. Si el destino guarda copias manuales válidas del mismo
+  proyecto, se conservan al activar las revisiones automáticas.
