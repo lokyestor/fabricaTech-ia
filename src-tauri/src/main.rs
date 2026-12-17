@@ -116,7 +116,8 @@ async fn workspace_create_code_folder(app:AppHandle,state:State<'_,FolderLinksLo
             let _guard = lock.0.lock().map_err(|_| "No se pudo comprobar el destino de código.".to_string())?;
             folder_links::inspect_code_destination(&data, &parent, &project_id).map_err(|e| e.to_string())?
         };
-        let message = format!("Carpeta final:\n{}\n\nSe comprobará que el disco permita guardar sin sobrescribir. No se reemplazarán archivos.", destination.display());
+        let space = folder_links::code_destination_free_mib(&destination).map_err(|e| e.to_string())?;
+        let message = format!("Carpeta final:\n{}\nEspacio disponible: {space} MiB. Mínimo para preparar la carpeta: {} MiB.\n\nNo incluye dependencias ni compilaciones. No se reemplazarán archivos.", destination.display(), folder_links::CODE_BOOTSTRAP_MIN_MIB);
         if !confirm_checkpoint(&app, "Confirmar carpeta del código", &message) { return Ok(None); }
         let _guard=lock.0.lock().map_err(|_|"No se pudo preparar la carpeta de código.".to_string())?;
         if folder_links::inspect_code_destination(&data, &parent, &project_id).map_err(|e| e.to_string())? != destination {

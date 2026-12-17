@@ -9,6 +9,7 @@ use std::{
 use uuid::Uuid;
 
 pub mod folder_links;
+mod disk_space;
 pub mod catalog_mirror;
 pub mod web_revision;
 mod git_seed;
@@ -72,6 +73,8 @@ pub enum WorkspaceError {
     WorktreeUnavailable,
     CheckpointConflict,
     CheckpointStorage,
+    CapacityUnavailable,
+    InsufficientCapacity,
     Io,
 }
 impl std::fmt::Display for WorkspaceError {
@@ -88,6 +91,8 @@ impl std::fmt::Display for WorkspaceError {
             Self::IncompleteHistory => "Hay copias no verificadas en la carpeta. Conservé la edición local y no agregué una revisión allí.",
             Self::WorktreeUnavailable => "La carpeta de código no está disponible o su identidad cambió. No se escribió nada.",
             Self::CheckpointStorage => "La carpeta no permite guardar el punto de control sin sobrescribir. En Windows, elige una carpeta local en NTFS con permiso de escritura.",
+            Self::CapacityUnavailable => "No se pudo comprobar el espacio del destino. Elige otra carpeta local.",
+            Self::InsufficientCapacity => "El destino no tiene el espacio mínimo para preparar la carpeta de código (1 MiB).",
             Self::CheckpointConflict => "La carpeta de código ya tiene contenido o el punto de control no coincide. No se reemplazó nada.",
             Self::LinkedFolderUnavailable => "La carpeta vinculada no está disponible o cambió. Selecciónala otra vez.",
             Self::Io => "No se pudo leer o guardar la copia en el disco.",

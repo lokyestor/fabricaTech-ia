@@ -751,10 +751,12 @@ name = "fabricatech-workspace"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

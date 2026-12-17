@@ -263,11 +263,39 @@ fn protected_code_parent(parent: &Path) -> bool {
         .iter().any(|path| parent.starts_with(path))
 }
 
+pub const CODE_BOOTSTRAP_MIN_MIB: u64 = 1;
+const MIB: u64 = 1024 * 1024;
+
+fn check_code_capacity(parent: &Path, measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>) -> Result<u64, WorkspaceError> {
+    let available = measure(parent)?;
+    if available < CODE_BOOTSTRAP_MIN_MIB * MIB {
+        return Err(WorkspaceError::InsufficientCapacity);
+    }
+    Ok(available)
+}
+
+/// Called only with a destination from inspect_code_destination. Reports the
+/// observed free space, not a reservation or an estimate for a specific stack.
+pub fn code_destination_free_mib(destination: &Path) -> Result<u64, WorkspaceError> {
+    let parent = destination.parent().ok_or(WorkspaceError::Destination)?;
+    check_code_capacity(parent, super::disk_space::available_bytes).map(|n| n / MIB)
+}
+
 // selected_parent must come from the native chooser after explicit approval.
 pub fn create_code_folder(data:&Path,selected_parent:&Path,id:&str)->Result<(),WorkspaceError>{
+    create_code_folder_with_capacity(data, selected_parent, id, super::disk_space::available_bytes)
+}
+
+fn create_code_folder_with_capacity(
+    data: &Path,
+    selected_parent: &Path,
+    id: &str,
+    measure: impl FnOnce(&Path) -> Result<u64, WorkspaceError>,
+) -> Result<(), WorkspaceError> {
     let root = inspect_code_destination(data, selected_parent, id)?;
     let parent = root.parent().ok_or(WorkspaceError::Destination)?.to_path_buf();
     if load_code_link(data,id)?.is_some(){ return Ok(()); }
+    check_code_capacity(&parent, measure)?;
     // Probe the selected volume before creating the project directory or recording a link.
     super::git_seed::check_publication_storage(&parent)?;
     let store=store_dir_named(data,true,WORKTREE_STORE)?.ok_or(WorkspaceError::Destination)?;
@@ -325,6 +353,26 @@ mod code_tests {
         }
     }
     impl Drop for Scratch {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+
+    #[test]
+    fn insufficient_or_unavailable_space_creates_neither_a_folder_nor_a_link() {
+        let dir = Scratch::new();
+        let data = dir.0.join("data");
+        let parent = dir.0.join("proyectos");
+        fs::create_dir(&parent).unwrap();
+        let root = inspect_code_destination(&data, &parent, A).unwrap();
+        assert!(code_destination_free_mib(&root).unwrap() >= CODE_BOOTSTRAP_MIN_MIB);
+        let minimum = CODE_BOOTSTRAP_MIN_MIB * MIB;
+        assert!(matches!(create_code_folder_with_capacity(&data, &parent, A, |_| Ok(minimum - 1)),
+            Err(WorkspaceError::InsufficientCapacity)));
+        assert!(matches!(create_code_folder_with_capacity(&data, &parent, A, |_| Err(WorkspaceError::CapacityUnavailable)),
+            Err(WorkspaceError::CapacityUnavailable)));
+        assert!(!root.exists());
+        assert!(!data.exists());
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        create_code_folder_with_capacity(&data, &parent, A, |_| Ok(minimum)).unwrap();
+        assert!(root.join("codigo").is_dir());
+    }
 
     #[test]
     fn code_destination_preview_is_read_only_and_rejects_an_unrelated_folder() {

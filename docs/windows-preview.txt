@@ -106,8 +106,12 @@ Verificación de arranque en GitHub Actions:
 - No prueba clics, guardado o recuperación de proyectos ni diálogos nativos. Para eso, conserva la prueba manual.
 
 Selección de la carpeta de código:
-- Usa una carpeta ficticia. Tras elegirla, revisa la ruta final y cancela:
+- Usa una carpeta ficticia. Tras elegirla, revisa la ruta y el espacio disponible,
+  y cancela:
   la subcarpeta del proyecto no debe existir. Repite y confirma.
 - La comprobación de escritura y enlaces no guarda datos del proyecto;
   no debe quedar ninguna carpeta temporal de comprobación. Un destino que
   ya contiene archivos de otro proyecto no debe modificarse.
+- Si el disco no permite consultar el espacio o tiene menos de 1 MiB
+  disponible, no se crea la carpeta. El límite es solo para la preparación:
+  no estima lo que necesitarán dependencias o compilaciones.
