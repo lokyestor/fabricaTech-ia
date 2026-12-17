@@ -21,8 +21,17 @@ if (-not $title) { throw 'La ventana principal no tiene nombre en la configuraci
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FabricatechPickerNative {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+}
+'@
 
-# No debugger, global keystrokes, arbitrary desktop clicks, or real projects.
+# No debugger, arbitrary desktop clicks, or real projects. Shortcuts are limited to the owned foreground dialog.
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP ('fabricatech-picker-' + [guid]::NewGuid().ToString('N'))
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-background-networking --force-renderer-accessibility'
 
@@ -104,25 +113,57 @@ function Get-PickerControlById($Picker, [string]$Id) {
     return $Picker.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
 }
 
-function Get-PickerPathInput($Picker) {
-    $editKind = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit
-    )
-    $entry = Get-PickerControlById $Picker '1148'
-    if ($entry) {
-        if ($entry.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { return $entry }
-        $inside = $entry.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editKind)
-        if ($inside) { return $inside }
+function Send-PickerShortcut($Picker, [string]$Keys) {
+    if ($Keys -cnotin @('%d', '{ENTER}')) { throw 'Atajo fuera del alcance de la prueba.' }
+    $handle = [IntPtr]$Picker.Current.NativeWindowHandle
+    if ($handle -eq [IntPtr]::Zero -or $handle -eq $mainWindowHandle -or $Picker.Current.ProcessId -ne $process.Id) {
+        throw 'No se pudo confirmar la ventana propia del selector.'
     }
-    foreach ($label in @('Folder:', 'Folder', 'File name:', 'File name')) {
-        $named = [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::NameProperty, $label
-        )
-        $both = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($named, $editKind))
-        $match = $Picker.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $both)
-        if ($match) { return $match }
+    if ([FabricatechPickerNative]::GetForegroundWindow() -ne $handle) {
+        [void][FabricatechPickerNative]::SetForegroundWindow($handle)
+    }
+    if ([FabricatechPickerNative]::GetForegroundWindow() -ne $handle) {
+        throw 'El selector propio no estaba al frente; no se enviaron teclas.'
+    }
+    [System.Windows.Forms.SendKeys]::SendWait($Keys)
+}
+
+function Get-FocusedPickerAddress($Picker) {
+    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if (-not $focused -or $focused.Current.ProcessId -ne $process.Id -or
+        $focused.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { return $null }
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $node = $focused
+    for ($depth = 0; $node -and $depth -lt 20; $depth++) {
+        if ($node.Current.NativeWindowHandle -eq $Picker.Current.NativeWindowHandle) {
+            $pattern = $null
+            if ($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
+                -not $pattern.Current.IsReadOnly) { return $pattern }
+            return $null
+        }
+        $node = $walker.GetParent($node)
     }
     return $null
+}
+
+function Navigate-OwnedPicker($Picker, [string]$Path) {
+    if ($Path -cne $fixtureRoot -or -not (Test-Path -LiteralPath $Path -PathType Container)) {
+        throw 'La ruta no corresponde a la carpeta ficticia de prueba.'
+    }
+    Send-PickerShortcut $Picker '%d'
+    $address = Wait-Ui { Get-FocusedPickerAddress $Picker } 'barra de direcciones activa del selector'
+    $address.SetValue($Path)
+    if ($address.Current.Value -cne $Path) { throw 'El selector no recibio la ruta ficticia exacta.' }
+    Send-PickerShortcut $Picker '{ENTER}'
+    # Confirm the navigation independently from the input we set. The address
+    # editor must close, then opening it again must show the destination.
+    [void](Wait-Ui { -not (Get-FocusedPickerAddress $Picker) } 'fin de la edicion de la ruta')
+    Send-PickerShortcut $Picker '%d'
+    $current = Wait-Ui { Get-FocusedPickerAddress $Picker } 'ruta actual del selector'
+    if ($current.Current.Value.TrimEnd('\') -ine $Path.TrimEnd('\')) {
+        throw 'La carpeta actual del selector no es la carpeta ficticia.'
+    }
+    Write-Host 'Navegacion a la carpeta ficticia verificada en la barra de direcciones.'
 }
 
 try {
@@ -159,10 +200,7 @@ try {
     if ($picker.Current.ProcessId -ne $process.Id -or -not $picker.Current.NativeWindowHandle) {
         throw 'No se pudo confirmar la propiedad del selector antes de escribir la ruta.'
     }
-    $entry = Wait-Ui { Get-PickerPathInput $picker } 'campo Folder del selector nativo'
-    $value = $entry.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $value.SetValue($fixtureRoot)
-    if ($value.Current.Value -cne $fixtureRoot) { throw 'No se pudo fijar la ruta ficticia en el selector.' }
+    Navigate-OwnedPicker $picker $fixtureRoot
     $select = Wait-Ui { Get-PickerControlById $picker '1' } 'boton de seleccion del dialogo'
     if ($select.Current.ControlType -ne $button -or -not $select.Current.IsEnabled -or $select.Current.ProcessId -ne $process.Id) {
         throw 'No se pudo verificar el boton de seleccion del selector propio.'
