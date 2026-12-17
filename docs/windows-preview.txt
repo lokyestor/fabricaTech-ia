@@ -95,6 +95,7 @@ Respaldo del catálogo en carpeta vinculada:
   vinculada. Cancela una vez; no debe escribirse nada. Repite y confirma.
 - Comprueba que aparezca .assembler/respaldos-catalogo/historial-01.json
   si guardaste una versión. Repite: el archivo debe quedar intacto.
-- Para importar esa copia, selecciona el JSON desde el mismo proyecto en un
-  perfil sin historial y confirma tras verificar la vista previa. La descarga
-  de una versión recuperada debe contener solo los productos ficticios.
+- Para importar en un perfil sin historial, abre el mismo proyecto y vincula de
+  nuevo la carpeta original. Pulsa Revisar respaldo de la carpeta vinculada
+  (o selecciona manualmente el JSON) y confirma después de ver las versiones.
+  La copia descargada de una versión debe contener solo los productos ficticios.

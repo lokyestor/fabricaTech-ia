@@ -92,3 +92,7 @@ export async function recoverNativeWebVersion(projectId:string,version:WebVersio
 
 export const saveNativeCatalogMirror=(projectId:string,raw:string)=>
  invoke<boolean|null>('workspace_save_catalog_mirror',{projectId,raw});
+
+
+export const readNativeCatalogMirror=(projectId:string)=>
+ invoke<string|null>('workspace_read_catalog_mirror',{projectId});

@@ -7,7 +7,7 @@ import {createCatalogReceipt,type CatalogReceipt} from './catalog-receipt';
 import {makeCatalogBackup,maxCatalogBackupBytes,readCatalogBackup} from './catalog-backup';
 import {makeCatalogPackage} from './catalog-package';
 import {CatalogIntegrity} from './catalog-integrity-view';
-import {desktopHost,saveNativeCatalogMirror} from './native';
+import {desktopHost,readNativeCatalogMirror,saveNativeCatalogMirror} from './native';
 import {sha256Hex} from './reference-package';
 import {catalogProducts,catalogRequirement,catalogSource,renderCatalogPage} from './catalog-recipe';
 
@@ -66,15 +66,30 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
   }catch(e){setHistoryError(e instanceof LocalFailure?e.message:typeof e==='string'?e:'No se pudo guardar el respaldo en la carpeta del proyecto.');}
   finally{setHistoryBusy(false);}
  }
+ async function prepareBackup(bytes:Uint8Array<ArrayBuffer>){
+  const verified=await readCatalogBackup(bytes,project.id);
+  await indexedCatalogs.checkRestore(project.id,verified);
+  setBackup(verified);
+ }
  async function inspectBackup(file:File){
-  if(historyBusy)return;
-  setHistoryBusy(true);setHistoryError('');setBackup(null);
+  if(historyBusy||busy)return;
+  setHistoryBusy(true);setHistoryError('');setBackup(null);setStatus('');
   try{
    if(file.size<1||file.size>maxCatalogBackupBytes)throw new LocalFailure('INVALID','El respaldo supera el tamaño permitido o está vacío.');
-   const verified=await readCatalogBackup(new Uint8Array(await file.arrayBuffer()),project.id);
-   await indexedCatalogs.checkRestore(project.id,verified);
-   setBackup(verified);
+   await prepareBackup(new Uint8Array(await file.arrayBuffer()));
   }catch(e){setHistoryError(e instanceof LocalFailure?e.message:'No se pudo leer el respaldo.');}
+  finally{setHistoryBusy(false);}
+ }
+ async function inspectLinkedBackup(){
+  if(historyBusy||busy)return;
+  setHistoryBusy(true);setHistoryError('');setBackup(null);setStatus('');
+  try{
+   const raw=await readNativeCatalogMirror(project.id);
+   if(raw===null){setStatus('No hay respaldos del catálogo en la carpeta vinculada.');return;}
+   if(typeof raw!=='string'||raw.length>maxCatalogBackupBytes)
+    throw new LocalFailure('INVALID','El respaldo de la carpeta supera el tamaño permitido o no es válido.');
+   await prepareBackup(new TextEncoder().encode(raw));
+  }catch(e){setHistoryError(e instanceof LocalFailure?e.message:typeof e==='string'?e:'No se pudo leer el respaldo de la carpeta del proyecto.');}
   finally{setHistoryBusy(false);}
  }
  async function restoreBackup(){
@@ -153,6 +168,10 @@ export function CatalogCard({project,update}:{project:LocalProject;update:(state
   {!!versions.length&&<button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void exportBackup()}>Descargar respaldo del historial</button>}
   {!!versions.length&&desktopHost()&&<button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void mirrorBackup()}>Guardar respaldo en la carpeta vinculada</button>}
   <p>El respaldo contiene nombres y productos. Guárdalo como archivo privado. Para recuperarlo, abre el mismo proyecto en otro perfil, sin versiones locales.</p>
+  {desktopHost()&&<div>
+   <button type="button" className="button" disabled={historyBusy||busy} onClick={()=>void inspectLinkedBackup()}>Revisar respaldo de la carpeta vinculada</button>
+   <p className="muted">Abre la copia con más versiones para revisarla. También puedes elegir otro respaldo JSON manualmente.</p>
+  </div>}
   <label htmlFor="catalog-history-backup">Respaldo del historial del catálogo</label>
   <input id="catalog-history-backup" type="file" accept=".json,application/json" disabled={historyBusy||busy} onChange={e=>{
    const file=e.currentTarget.files?.[0];e.currentTarget.value='';

@@ -27,8 +27,9 @@ por cantidad de versiones (hasta diez), sin sobrescribir: repetir la misma
 copia no crea otra, y una diferente con el mismo número se rechaza. El núcleo
 valida el esquema cerrado y la huella del respaldo; la interfaz debe seguir
 reconstruyendo el HTML y comprobando su propia huella al importar. En escritorio se ofrece como acción explícita en Versiones guardadas del catálogo,
-con confirmación y sin guardado automático. La importación se realiza
-seleccionando el JSON; no hay selector directo de copias en la carpeta.
+con confirmación y sin guardado automático. Se puede revisar la copia con más versiones de la carpeta vinculada o seleccionar
+un JSON manualmente; ninguna lectura restaura datos sin confirmación. Si la copia
+con más versiones es ilegible o inválida, se informa en vez de elegir otra.
 
 Orden inmediato: cerrar normalización y controles de requisitos;
 terminar el ciclo de workspace y su recuperación; fortalecer la primera

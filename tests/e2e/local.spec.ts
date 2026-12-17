@@ -1094,3 +1094,61 @@ test('el catálogo solo envía un respaldo a la carpeta vinculada por acción ex
   expect(raw).not.toContain('<html');
  }
 });
+
+test('la recuperación directa valida la copia y pide confirmar antes de guardar',async({page})=>{
+ const raw=await readFile(new URL('../fixtures/catalog-mirror-2.json',import.meta.url),'utf8');
+ const corrupt=JSON.parse(raw);
+ corrupt.data.versions[1].products[0]='Producto cambiado';
+ corrupt.sha256=createHash('sha256').update(JSON.stringify(corrupt.data)).digest('hex');
+ await page.addInitScript(({raw,corrupt,id})=>{
+  const reads:Record<string,unknown>[]=[];
+  Object.defineProperty(window,'catalogMirrorReads',{value:reads});
+  Object.defineProperty(window,'isTauri',{value:true});
+  Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+   invoke:async(command:string,args:Record<string,unknown>)=>{
+    if(command==='workspace_link_status')return true;
+    if(command==='workspace_code_status')return false;
+    if(command==='workspace_read_catalog_mirror'){
+     reads.push(args);
+     return reads.length===1?null:reads.length===2?corrupt:raw;
+    }
+    if(command!=='workspace_open_project_folder')throw Error('Comando no esperado: '+command);
+    const savedAt='2026-12-16T17:00:00.000Z',sourceRevision=4;
+    const payload={schema:1,sourceId:id,sourceRevision,savedAt,
+     brief:{name:'Proyecto ficticio',idea:'Catálogo',audience:'Vecinos',requirements:'Buscar productos por nombre',platform:'Web'}};
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+    const sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    return {latestRaw:JSON.stringify({kind:'fabricatech.project.snapshot',payload,sha256}),entries:[{revision:sourceRevision,savedAt}],skipped:0};
+   }
+  }});
+ },{raw,corrupt:JSON.stringify(corrupt),id:corrupt.data.projectId});
+ await page.goto('/#/local');
+ await page.getByRole('button',{name:'Abrir proyecto desde carpeta'}).click();
+ await page.getByRole('button',{name:'Elegir carpeta de proyecto'}).click();
+ await page.getByRole('button',{name:'Abrir revisión verificada'}).click();
+ await page.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+ const read=page.getByRole('button',{name:'Revisar respaldo de la carpeta vinculada'});
+ const confirm=page.getByRole('button',{name:'Confirmar recuperación del historial'});
+ const reads=()=>page.evaluate(()=>(window as unknown as {catalogMirrorReads:Record<string,unknown>[]}).catalogMirrorReads);
+ expect(await reads()).toEqual([]);
+ await read.click();
+ await expect(page.getByText('No hay respaldos del catálogo en la carpeta vinculada.')).toBeVisible();
+ await read.click();
+ await expect(page.getByRole('alert')).toContainText('No se pudo comprobar el historial');
+ await expect(confirm).toHaveCount(0);
+ await read.click();
+ await expect(confirm).toBeEnabled();
+ await expect(page.getByText('Todavía no hay versiones del catálogo.')).toBeVisible();
+ await page.getByRole('button',{name:'Descartar respaldo preparado'}).click();
+ await expect(confirm).toHaveCount(0);
+ await read.click();
+ await confirm.click();
+ await expect(page.getByText('Historial del catálogo recuperado en este perfil.')).toBeVisible();
+ await read.click();
+ await expect(page.getByRole('alert')).toContainText('No se reemplazó ni mezcló ninguna.');
+ expect(await reads()).toEqual(Array.from({length:5},()=>({projectId:corrupt.data.projectId})));
+ await page.reload();
+ await page.getByText('Versiones guardadas del catálogo',{exact:true}).click();
+ await expect(page.getByText('Versión 2 · revisión 4 · 2 productos · Última guardada')).toBeVisible();
+ expect(await reads()).toEqual([]);
+});

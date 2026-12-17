@@ -231,6 +231,33 @@ pub fn read_catalog_mirror(
     Ok(raw)
 }
 
+/// Inspect the fixed slots, returning only the copy with the most versions.
+pub fn read_largest_catalog_mirror(
+    selected_root: &Path,
+    project_id: &str,
+) -> Result<Option<String>, WorkspaceError> {
+    if !valid_project_id(project_id) {
+        return Err(WorkspaceError::Invalid);
+    }
+    let root = checked_root(selected_root)?;
+    let folder = linked(&root, project_id, 1)?;
+    match fs::symlink_metadata(folder.join(DIRECTORY)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+        Ok(_) => {}
+    }
+    let dir = directory(&folder)?;
+    for count in (1..=MAX_VERSIONS).rev() {
+        match fs::symlink_metadata(dir.join(name(count))) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+            // A present but invalid higher slot is not treated as a missing copy.
+            Ok(_) => return read_catalog_mirror(&root, project_id, count).map(Some),
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +377,22 @@ mod tests {
         assert!(linked_catalog_root(&app.0, ID).unwrap().is_none());
         assert!(!first.copies().exists());
         assert!(!second.copies().exists());
+    }
+
+    #[test]
+    fn selects_largest_copy_without_hiding_corruption_or_using_unrecognized_names() {
+        let folder = Folder::linked();
+        assert!(read_largest_catalog_mirror(&folder.0, ID).unwrap().is_none());
+        fs::create_dir(folder.copies()).unwrap();
+        fs::write(folder.copies().join("historial-11.json"), FULL).unwrap();
+        assert!(read_largest_catalog_mirror(&folder.0, ID).unwrap().is_none());
+        assert!(save_catalog_mirror(&folder.0, ID, POCKET).unwrap());
+        assert_eq!(read_largest_catalog_mirror(&folder.0, ID).unwrap().as_deref(), Some(POCKET));
+        assert!(save_catalog_mirror(&folder.0, ID, FULL).unwrap());
+        assert_eq!(read_largest_catalog_mirror(&folder.0, ID).unwrap().as_deref(), Some(FULL));
+        fs::write(folder.copies().join(name(2)), FULL.replace("Pan", "Sal")).unwrap();
+        assert!(matches!(read_largest_catalog_mirror(&folder.0, ID), Err(WorkspaceError::Integrity)));
+        assert_eq!(read_catalog_mirror(&folder.0, ID, 1).unwrap(), POCKET);
     }
 
     #[cfg(unix)]
