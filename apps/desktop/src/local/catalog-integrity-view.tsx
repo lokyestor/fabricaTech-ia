@@ -1,11 +1,22 @@
 import {useState} from 'react';
+import {catalogReceiptLimit,readCatalogReceipt,type CatalogReceipt} from './catalog-receipt';
 import {Notice} from '../components';
 import {sha256Hex} from './reference-package';
 
 export function CatalogIntegrity(){
  const [file,setFile]=useState<File|null>(null),[expected,setExpected]=useState('');
+ const [receipt,setReceipt]=useState<CatalogReceipt|null>(null);
  const [busy,setBusy]=useState(false);
  const [result,setResult]=useState<{message:string;error:boolean}|null>(null);
+ async function loadReceipt(selected:File){
+  setBusy(true);setResult(null);setReceipt(null);setExpected('');
+  try{
+   const row=selected.size<=catalogReceiptLimit&&readCatalogReceipt(new Uint8Array(await selected.arrayBuffer()));
+   if(!row){setResult({message:'La ficha no es válida o usa una versión no admitida.',error:true});return;}
+   setReceipt(row);setExpected(row.sha256);
+  }catch{setResult({message:'No se pudo leer la ficha.',error:true});}
+  finally{setBusy(false);}
+ }
  async function verify(){
   if(!file||busy)return;
   const hash=expected.trim().toLowerCase();
@@ -24,11 +35,17 @@ export function CatalogIntegrity(){
   finally{setBusy(false);}
  }
  return <details className="local-copy-change"><summary>Verificar un catálogo HTML</summary>
-  <p>Usa la huella guardada por separado cuando generaste el catálogo. La verificación lee el archivo sin abrirlo ni enviarlo. No certifica autoría.</p>
+  <p>Carga la ficha guardada por separado o pega la huella manualmente. La verificación lee el archivo sin abrirlo ni enviarlo. No certifica autoría.</p>
   <label htmlFor="catalog-check-file">Archivo HTML del catálogo</label>
   <input id="catalog-check-file" type="file" accept=".html,.htm,text/html" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]??null);setResult(null);}}/>
+  <label htmlFor="catalog-check-receipt">Ficha del catálogo (JSON)</label>
+  <input id="catalog-check-receipt" type="file" accept=".json,application/json" disabled={busy} onChange={e=>{
+   const selected=e.currentTarget.files?.[0];e.currentTarget.value='';
+   if(selected)void loadReceipt(selected);
+  }}/>
+  {receipt&&<p>Ficha leída: revisión {receipt.revision} · {receipt.requirementId}.</p>}
   <label htmlFor="catalog-check-hash">Huella SHA-256 guardada</label>
-  <input id="catalog-check-hash" type="text" spellCheck={false} autoComplete="off" value={expected} maxLength={80} disabled={busy} onChange={e=>{setExpected(e.target.value);setResult(null);}}/>
+  <input id="catalog-check-hash" type="text" spellCheck={false} autoComplete="off" value={expected} maxLength={80} disabled={busy} onChange={e=>{setExpected(e.target.value);setReceipt(null);setResult(null);}}/>
   <button type="button" className="button" disabled={!file||!expected.trim()||busy} onClick={()=>void verify()}>Comparar huella</button>
   {result&&<Notice error={result.error}>{result.message}</Notice>}
  </details>;

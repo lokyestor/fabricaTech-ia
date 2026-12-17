@@ -803,13 +803,21 @@ test('genera un catálogo que busca por nombre sin conexión desde un requisito 
  const expected=createHash('sha256').update(await readFile(target)).digest('hex');
  await expect(page.getByRole('textbox',{name:'Huella SHA-256 de la descarga'})).toHaveValue(expected);
  await expect(page.getByText('Última descarga solicitada:',{exact:false})).toContainText('REQ-R1-L1');
+ const [receiptDownload]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Descargar ficha del catálogo'}).click()]);
+ const receiptPath=testInfo.outputPath('ficha.json');
+ await receiptDownload.saveAs(receiptPath);
+ const receiptText=await readFile(receiptPath,'utf8');
+ expect(JSON.parse(receiptText)).toEqual({schema:1,recipe:'web.local-catalog-search-v1',revision:1,requirementId:'REQ-R1-L1',sha256:expected});
+ expect(receiptText).not.toContain('Té verde');
  await page.reload();
  await page.getByText('Verificar un catálogo HTML',{exact:true}).click();
  await page.getByLabel('Archivo HTML del catálogo').setInputFiles(target);
  await page.getByRole('textbox',{name:'Huella SHA-256 guardada'}).fill('incorrecta');
  await page.getByRole('button',{name:'Comparar huella'}).click();
  await expect(page.getByRole('alert')).toContainText('64 caracteres');
- await page.getByRole('textbox',{name:'Huella SHA-256 guardada'}).fill(expected);
+ await page.getByLabel('Ficha del catálogo (JSON)').setInputFiles(receiptPath);
+ await expect(page.getByText('Ficha leída: revisión 1 · REQ-R1-L1.')).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'Huella SHA-256 guardada'})).toHaveValue(expected);
  await page.getByRole('button',{name:'Comparar huella'}).click();
  await expect(page.getByText('La huella coincide:',{exact:false})).toBeVisible();
  await page.getByLabel('Archivo HTML del catálogo').setInputFiles({
