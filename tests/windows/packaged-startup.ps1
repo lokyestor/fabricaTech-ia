@@ -45,19 +45,39 @@ foreach ($attempt in 1..2) {
         if (-not $observed) {
             throw "Arranque ${attempt}: no se observó la ventana principal y el perfil aislado en 40 segundos."
         }
-        Start-Sleep -Milliseconds 750
+        # A window and profile can appear before the UI message queue is ready.
+        if (-not $process.WaitForInputIdle(12000)) {
+            throw "Arranque ${attempt}: la ventana existe, pero no se pudo confirmar disponibilidad en 12 segundos."
+        }
         $process.Refresh()
         if ($process.HasExited -or $process.MainWindowHandle -eq [IntPtr]::Zero -or
             $process.MainWindowTitle -cne $title) {
             throw "Arranque ${attempt}: la ventana principal no se mantuvo abierta."
         }
-        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(10000)) {
-            throw "Arranque ${attempt}: el ejecutable no cerró tras solicitarlo."
+        Write-Host "Arranque ${attempt}: ventana y perfil observados tras $($timer.ElapsedMilliseconds) ms."
+        $closing = [System.Diagnostics.Stopwatch]::StartNew()
+        $closeAccepted = $false
+        do {
+            $process.Refresh()
+            if ($process.HasExited) {
+                throw "Arranque ${attempt}: terminó antes de aceptar la solicitud de cierre."
+            }
+            $closeAccepted = $process.CloseMainWindow()
+            if ($closeAccepted) { break }
+            Start-Sleep -Milliseconds 250
+        } while ($closing.Elapsed.TotalSeconds -lt 5)
+        if (-not $closeAccepted) {
+            throw "Arranque ${attempt}: Windows no aceptó la solicitud de cierre en 5 segundos."
+        }
+        Write-Host "Arranque ${attempt}: solicitud de cierre aceptada."
+        if (-not $process.WaitForExit(30000)) {
+            $process.Refresh()
+            throw "Arranque ${attempt}: el proceso no terminó en 30 segundos tras aceptar el cierre; ventana=$($process.MainWindowHandle)."
         }
         if ($process.ExitCode -ne 0) {
             throw "Arranque ${attempt}: cierre con código $($process.ExitCode)."
         }
-        Write-Host "Arranque ${attempt}: ventana principal y perfil aislado observados; cierre correcto."
+        Write-Host "Arranque ${attempt}: ventana principal y perfil aislado observados; cierre correcto en $($closing.ElapsedMilliseconds) ms."
     }
     finally {
         try {

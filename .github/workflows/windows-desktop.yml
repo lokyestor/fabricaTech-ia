@@ -55,7 +55,7 @@ jobs:
           "Commit: $env:GITHUB_SHA" | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:PREVIEW_DIR 'BUILD.txt')
       - name: Abrir y cerrar dos veces el ejecutable preparado
         shell: pwsh
-        timeout-minutes: 3
+        timeout-minutes: 4
         env:
           PREVIEW_DIR: ${{ runner.temp }}/fabricatech-preview
         run: ./tests/windows/packaged-startup.ps1 -PreviewDir $env:PREVIEW_DIR
