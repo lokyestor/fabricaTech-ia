@@ -1,5 +1,5 @@
 import {DefinitionClonePreview,DefinitionCopyCheck} from './definition-clone-view';
-import {useEffect,useState} from 'react';
+import {useEffect,useId,useState} from 'react';
 import {Modal,Notice} from '../components';
 import {LocalFailure,type HistoryEntry,type LocalProject,type LocalState} from './core';
 import {indexedProjects} from './indexed-db';
@@ -37,6 +37,7 @@ export function FolderHistoryList({history}:{history:readonly HistoryEntry[]}){
 }
 
 export function OpenProjectFolder({close,opened}:{close:()=>void;opened:(state:LocalState,id:string)=>void}){
+ const revisionLabelId=useId();
  const [preview,setPreview]=useState<Awaited<ReturnType<typeof inspectNativeFolder>>>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  function report(e:unknown){setError(e instanceof LocalFailure?e.message:typeof e==='string'?e:'No se pudo abrir la carpeta de proyecto.');}
@@ -59,8 +60,8 @@ export function OpenProjectFolder({close,opened}:{close:()=>void;opened:(state:L
  <button type="button" className="button" disabled={busy} onClick={()=>void choose()}>Elegir carpeta de proyecto</button>
  {busy&&<p role="status">Comprobando…</p>}
  {error&&<Notice error>{error}</Notice>}
- {preview&&<section className="card"><h3>{preview.snapshot.brief.name}</h3>
- <p>Última revisión verificada: {preview.snapshot.sourceRevision}</p>
+ {preview&&<section className="card" aria-labelledby={revisionLabelId}><h3>{preview.snapshot.brief.name}</h3>
+ <p id={revisionLabelId}>{'Última revisión verificada: '+preview.snapshot.sourceRevision}</p>
  {preview.skipped>0&&<Notice>{preview.skipped} {preview.skipped===1?'archivo omitido':'archivos omitidos'} por no corresponder al proyecto o no pasar la comprobación. Puede haber una copia posterior no recuperable.</Notice>}
  <details className="local-copy-change"><summary>Ver historial de la carpeta</summary><FolderHistoryList history={preview.history}/></details>
  <p>La ficha de requisitos debe confirmarse de nuevo si este proyecto es nuevo en el perfil.</p>

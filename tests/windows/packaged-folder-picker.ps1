@@ -378,7 +378,9 @@ try {
         throw $previewFailure
     }
     Invoke-Control $accept
+    [void](Wait-Ui { -not (Get-VisibleNamedElement $revisionName) } 'cierre de la vista previa al abrir')
     [void](Wait-Ui { Get-EnabledControl 'Editar proyecto' $button } 'editor disponible tras abrir el proyecto ficticio')
+    [void](Wait-Ui { Get-VisibleNamedElement $fixture.payload.brief.name } 'nombre de la tienda ficticia en el proyecto abierto')
     $after = @((Get-FileHash -LiteralPath $manifestPath).Hash, (Get-FileHash -LiteralPath $snapshotPath).Hash)
     if (Compare-Object $fixtureHashes $after -SyncWindow 0) { throw 'La apertura cambio un archivo del fixture.' }
     if (@(Get-ChildItem -LiteralPath $fixtureFolder -Force).Count -ne 2) { throw 'La apertura agrego archivos al fixture.' }

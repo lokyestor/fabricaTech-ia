@@ -349,6 +349,7 @@ test('un perfil limpio abre la última copia de carpeta y conserva su historial 
  await page.getByRole('button',{name:'Abrir proyecto desde carpeta'}).click();
  const dialog=page.getByRole('dialog');
  await dialog.getByRole('button',{name:'Elegir carpeta de proyecto'}).click();
+ await expect(dialog.getByRole('region',{name:'Última revisión verificada: 3',exact:true})).toBeVisible();
  await expect(dialog.getByText('Última revisión verificada: 3')).toBeVisible();
  await expect(dialog.getByText(/1 archivo omitido/)).toBeVisible();
  await dialog.getByText('Ver historial de la carpeta').click();
