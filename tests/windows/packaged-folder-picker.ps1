@@ -109,6 +109,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-background-networking --
 
 # Build a read-only verification fixture here, never load a real local project.
 $fixtureJson = Join-Path $PSScriptRoot '../fixtures/native-snapshot.json'
+$fixtureManifest = Join-Path $PSScriptRoot '../fixtures/native-workspace-manifest.json'
 $fixture = Get-Content -LiteralPath $fixtureJson -Encoding utf8 -Raw | ConvertFrom-Json
 $id = $fixture.payload.sourceId
 $revision = [int]$fixture.payload.sourceRevision
@@ -126,8 +127,7 @@ $fixtureFolder = Join-Path $fixtureRoot '.assembler'
 [void][System.IO.Directory]::CreateDirectory($fixtureFolder)
 $manifestPath = Join-Path $fixtureFolder 'workspace-manifest.json'
 $snapshotPath = Join-Path $fixtureFolder ('revision-{0:D16}.json' -f $revision)
-$manifest = @{kind='fabricatech.workspace';schema=1;project_id=$id} | ConvertTo-Json -Compress
-[System.IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
+Copy-Item -LiteralPath $fixtureManifest -Destination $manifestPath
 Copy-Item -LiteralPath $fixtureJson -Destination $snapshotPath
 $fixtureHashes = @((Get-FileHash -LiteralPath $manifestPath).Hash, (Get-FileHash -LiteralPath $snapshotPath).Hash)
 
@@ -158,6 +158,18 @@ function Get-EnabledControl([string]$Name, $ControlType) {
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $ControlType
     )
     $criteria = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($nameMatch, $enabled, $kind))
+    return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $criteria)
+}
+
+function Get-VisibleNamedElement([string]$Name) {
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainWindowHandle)
+    $match = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $Name
+    )
+    $shown = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::IsOffscreenProperty, $false
+    )
+    $criteria = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($match, $shown))
     return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $criteria)
 }
 
@@ -329,7 +341,26 @@ try {
     }
     [void](Wait-Ui { -not (Find-OwnPicker) } 'cierre del selector al elegir la carpeta ficticia')
     $acceptName = 'Abrir revisi' + [char]0x00f3 + 'n verificada'
-    $accept = Wait-Ui { Get-EnabledControl $acceptName $button } 'vista previa de una copia valida'
+    $revisionName = ([string][char]0x00da) + 'ltima revisi' + [char]0x00f3 + "n verificada: $revision"
+    try {
+        $accept = Wait-Ui { Get-EnabledControl $acceptName $button } 'vista previa de una copia valida'
+        [void](Wait-Ui { Get-VisibleNamedElement $fixture.payload.brief.name } 'nombre de la tienda ficticia en la vista previa')
+        [void](Wait-Ui { Get-VisibleNamedElement $revisionName } 'revision cuatro en la vista previa')
+        Write-Host 'Vista previa confirmada: Tienda vecinal, revision cuatro.'
+    }
+    catch {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainWindowHandle)
+        $alert = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::AriaRoleProperty, 'alert'
+        )
+        $hasAlert = $null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $alert)
+        $chooseReady = $null -ne (Get-EnabledControl 'Elegir carpeta de proyecto' $button)
+        $nameVisible = $null -ne (Get-VisibleNamedElement $fixture.payload.brief.name)
+        $revisionVisible = $null -ne (Get-VisibleNamedElement $revisionName)
+        $invalidManifest = $null -ne (Get-VisibleNamedElement 'La copia no tiene el formato esperado.')
+        Write-Host "Estado tras cerrar el selector: alerta=$hasAlert; elegirDisponible=$chooseReady; nombreVisible=$nameVisible; revisionVisible=$revisionVisible; formatoInvalido=$invalidManifest."
+        throw
+    }
     Invoke-Control $accept
     [void](Wait-Ui { Get-EnabledControl 'Editar proyecto' $button } 'editor disponible tras abrir el proyecto ficticio')
     $after = @((Get-FileHash -LiteralPath $manifestPath).Hash, (Get-FileHash -LiteralPath $snapshotPath).Hash)

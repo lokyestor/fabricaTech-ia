@@ -476,6 +476,27 @@ mod tests {
         assert_eq!(snapshot.payload.brief.platform, "Móvil");
     }
     #[test]
+    fn opens_the_packaged_windows_picker_fixture_without_changing_it() {
+        let raw = include_str!("../../../tests/fixtures/native-snapshot.json");
+        let manifest = include_str!("../../../tests/fixtures/native-workspace-manifest.json");
+        let dir = Scratch::new();
+        let folder = dir.0.join(".assembler");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join(MANIFEST_NAME), manifest).unwrap();
+        let snapshot_path = folder.join("revision-0000000000000004.json");
+        fs::write(&snapshot_path, raw).unwrap();
+
+        let history = open_project_folder(&dir.0).unwrap();
+        assert_eq!(history.skipped, 0);
+        assert_eq!(history.entries.len(), 1);
+        assert_eq!(history.entries[0].revision, 4);
+        assert_eq!(history.latest_raw, raw);
+        assert_eq!(validate(&history.latest_raw).unwrap().payload.brief.name, "Tienda vecinal");
+        assert_eq!(fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap(), manifest);
+        assert_eq!(fs::read_to_string(snapshot_path).unwrap(), raw);
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 2);
+    }
+    #[test]
     fn preserves_origin_in_snapshot_generated_by_typescript() {
         let raw = include_str!("../../../tests/fixtures/native-snapshot-origin.json");
         let dir = Scratch::new();
