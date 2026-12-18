@@ -492,6 +492,11 @@ mod tests {
         assert_eq!(history.entries[0].revision, 4);
         assert_eq!(history.latest_raw, raw);
         assert_eq!(validate(&history.latest_raw).unwrap().payload.brief.name, "Tienda vecinal");
+        assert_eq!(serde_json::to_value(&history).unwrap(), serde_json::json!({
+            "latestRaw": raw,
+            "entries": [{"revision": 4, "savedAt": "2026-12-13T21:00:00.000Z"}],
+            "skipped": 0
+        }));
         assert_eq!(fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap(), manifest);
         assert_eq!(fs::read_to_string(snapshot_path).unwrap(), raw);
         assert_eq!(fs::read_dir(folder).unwrap().count(), 2);

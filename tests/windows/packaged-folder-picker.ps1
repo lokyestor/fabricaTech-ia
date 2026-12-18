@@ -349,17 +349,33 @@ try {
         Write-Host 'Vista previa confirmada: Tienda vecinal, revision cuatro.'
     }
     catch {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainWindowHandle)
-        $alert = [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::AriaRoleProperty, 'alert'
-        )
-        $hasAlert = $null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $alert)
-        $chooseReady = $null -ne (Get-EnabledControl 'Elegir carpeta de proyecto' $button)
-        $nameVisible = $null -ne (Get-VisibleNamedElement $fixture.payload.brief.name)
-        $revisionVisible = $null -ne (Get-VisibleNamedElement $revisionName)
-        $invalidManifest = $null -ne (Get-VisibleNamedElement 'La copia no tiene el formato esperado.')
-        Write-Host "Estado tras cerrar el selector: alerta=$hasAlert; elegirDisponible=$chooseReady; nombreVisible=$nameVisible; revisionVisible=$revisionVisible; formatoInvalido=$invalidManifest."
-        throw
+        # Log the first failure even if a secondary accessibility check fails.
+        $previewFailure = $_
+        Write-Host "Primera comprobacion fallida: $($previewFailure.Exception.Message)"
+        try {
+            $chooseReady = $null -ne (Get-EnabledControl 'Elegir carpeta de proyecto' $button)
+            $acceptReady = $null -ne (Get-EnabledControl $acceptName $button)
+            $nameVisible = $null -ne (Get-VisibleNamedElement $fixture.payload.brief.name)
+            $revisionVisible = $null -ne (Get-VisibleNamedElement $revisionName)
+            $expected = [ordered]@{
+                destino = 'La carpeta de respaldo no es un destino permitido.'
+                lectura = 'No se pudo leer o guardar la copia en el disco.'
+                manifiesto = 'La copia no tiene el formato esperado.'
+                sinCopias = 'No hay copias verificadas de este proyecto en la carpeta. Guarda primero una copia en ella.'
+                puente = 'No se pudo verificar el historial de la carpeta.'
+                fecha = 'La ' + [char]0x00fa + 'ltima copia no coincide con el historial.'
+                huella = 'La copia no coincide con su comprobaci' + [char]0x00f3 + 'n de integridad.'
+            }
+            $observed = @(foreach ($entry in $expected.GetEnumerator()) {
+                if (Get-VisibleNamedElement $entry.Value) { $entry.Key }
+            })
+            $observedLabels = if ($observed.Count -gt 0) { $observed -join ',' } else { 'ninguna-observada' }
+            Write-Host "Estado tras cerrar el selector: elegirDisponible=$chooseReady; abrirDisponible=$acceptReady; nombreVisible=$nameVisible; revisionVisible=$revisionVisible; alertas=$observedLabels."
+        }
+        catch {
+            Write-Host 'La inspeccion secundaria de accesibilidad no estuvo disponible.'
+        }
+        throw $previewFailure
     }
     Invoke-Control $accept
     [void](Wait-Ui { Get-EnabledControl 'Editar proyecto' $button } 'editor disponible tras abrir el proyecto ficticio')
