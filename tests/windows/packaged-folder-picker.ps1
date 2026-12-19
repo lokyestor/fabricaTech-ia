@@ -100,6 +100,24 @@ public static class FabricatechPickerButtons {
         UIntPtr result;
         return SendMessage(child, 0x00F5, UIntPtr.Zero, IntPtr.Zero, Bounded, 1500, out result) != IntPtr.Zero;
     }
+
+    public static bool ClickConfirmation(IntPtr dialog, int pid, bool accept) {
+        if (!IsOwned(dialog, pid) || ClassName(dialog) != "#32770") return false;
+        int id = accept ? 1 : 2; // IDOK / IDCANCEL, never the default button by position.
+        var child = GetDlgItem(dialog, id);
+        if (!IsOwned(child, pid) || !IsChild(dialog, child) || GetDlgCtrlID(child) != id ||
+            !String.Equals(ClassName(child), "Button", StringComparison.OrdinalIgnoreCase) ||
+            !IsWindowEnabled(child) || !IsWindowVisible(child)) return false;
+        var text = new StringBuilder(128);
+        UIntPtr result;
+        if (SendTextMessage(child, 0x000D, (UIntPtr)(uint)text.Capacity, text, Bounded, 800, out result) == IntPtr.Zero)
+            return false;
+        var label = text.ToString().Replace("&", "").Trim();
+        string[] choices = accept ? new[] { "OK", "Aceptar" } : new[] { "Cancel", "Cancelar" };
+        if (!Array.Exists(choices, choice => String.Equals(choice, label, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return SendMessage(child, 0x00F5, UIntPtr.Zero, IntPtr.Zero, Bounded, 1500, out result) != IntPtr.Zero;
+    }
 }
 '@
 
@@ -178,12 +196,12 @@ function Invoke-Control($Control) {
     $invoke.Invoke()
 }
 
-function Find-OwnPicker {
+function Find-OwnPicker([string]$DialogTitle = "Abre una carpeta de proyecto $title") {
     $processId = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$process.Id
     )
     $named = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, "Abre una carpeta de proyecto $title"
+        [System.Windows.Automation.AutomationElement]::NameProperty, $DialogTitle
     )
     $kind = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window
@@ -249,9 +267,9 @@ function Write-PickerButtonInventory($Picker) {
     catch { Write-Host 'No se pudo leer el inventario de botones del selector.' }
 }
 
-function Find-FixtureFolderItem($Picker) {
+function Find-FixtureFolderItem($Picker, [string]$FolderName) {
     $named = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, $fixtureName
+        [System.Windows.Automation.AutomationElement]::NameProperty, $FolderName
     )
     $items = $Picker.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named)
     foreach ($item in $items) {
@@ -262,6 +280,84 @@ function Find-FixtureFolderItem($Picker) {
         }
     }
     return $null
+}
+
+function Select-FixtureFolder([string]$DialogTitle, [string]$FolderName) {
+    $picker = Wait-Ui { Find-OwnPicker $DialogTitle } "selector: $DialogTitle"
+    if ($picker.Current.ProcessId -ne $process.Id -or -not $picker.Current.NativeWindowHandle) {
+        throw 'No se pudo confirmar la propiedad del selector antes de escribir la ruta.'
+    }
+    $item = Wait-Ui { Find-FixtureFolderItem $picker $FolderName } 'carpeta ficticia visible en Documentos'
+    $item.Select()
+    [void](Wait-Ui { $item.Current.IsSelected } 'seleccion de la fila de la carpeta ficticia')
+    Write-Host 'Fila de la carpeta ficticia seleccionada por accesibilidad.'
+    $pickerHandle = [IntPtr]$picker.Current.NativeWindowHandle
+    if ($pickerHandle -eq $mainWindowHandle) { throw 'Se esperaba una ventana de selector independiente.' }
+    try {
+        $select = Wait-Ui {
+            $uia = Get-PickerAcceptButton $picker
+            if ($uia) { return @{ Automation = $uia; Native = [IntPtr]::Zero } }
+            $native = [FabricatechPickerButtons]::FindAccept($pickerHandle, $process.Id)
+            if ($native -ne [IntPtr]::Zero) { return @{ Automation = $null; Native = $native } }
+        } 'boton visible para aceptar la carpeta seleccionada'
+    }
+    catch {
+        Write-PickerButtonInventory $picker
+        Write-Host ([FabricatechPickerButtons]::InspectAccept($pickerHandle, $process.Id))
+        throw
+    }
+    if (-not $item.Current.IsSelected) { throw 'La fila ficticia dejo de estar seleccionada.' }
+    if ($select.Automation) {
+        Write-Host ("Boton de seleccion verificado: {0} (id {1})." -f $select.Automation.Current.Name, $select.Automation.Current.AutomationId)
+        Invoke-Control $select.Automation
+    } else {
+        Write-Host 'Boton de seleccion verificado por Windows: IDOK visible y habilitado, pertenece al mismo dialogo.'
+        if (-not [FabricatechPickerButtons]::ClickAccept($pickerHandle, $process.Id, $select.Native)) {
+            throw 'Windows no acepto la pulsacion verificada del boton del selector.'
+        }
+    }
+    [void](Wait-Ui { -not (Find-OwnPicker $DialogTitle) } 'cierre del selector al elegir la carpeta ficticia')
+}
+
+function Resolve-Confirmation([string]$DialogTitle, [string]$From, [string]$To, [bool]$Accept) {
+    $dialog = Wait-Ui { Find-OwnPicker $DialogTitle } "confirmacion: $DialogTitle"
+    $handle = [IntPtr]$dialog.Current.NativeWindowHandle
+    if ($handle -eq $mainWindowHandle) { throw 'La confirmacion debe ser una ventana nativa independiente.' }
+    $type = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text
+    )
+    $caption = @(foreach ($item in $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $type)) {
+        if ($item.Current.ProcessId -eq $process.Id -and -not $item.Current.IsOffscreen) { $item.Current.Name }
+    }) -join "`n"
+    # The UUID-based directory names are unique to this run; assert their order without logging paths.
+    $targetAt = $caption.IndexOf($To, [StringComparison]::OrdinalIgnoreCase)
+    $sourceAt = if ($From) { $caption.IndexOf($From, [StringComparison]::OrdinalIgnoreCase) } else { -1 }
+    if ($targetAt -lt 0 -or ($From -and ($sourceAt -lt 0 -or $sourceAt -ge $targetAt))) {
+        throw 'La confirmacion no mostro las carpetas ficticias esperadas en el orden correcto.'
+    }
+    if (-not [FabricatechPickerButtons]::ClickConfirmation($handle, $process.Id, $Accept)) {
+        throw 'No se pudo accionar el boton verificado de la confirmacion.'
+    }
+    [void](Wait-Ui { -not (Find-OwnPicker $DialogTitle) } 'cierre de la confirmacion nativa')
+}
+
+function Get-TestInventory([string]$Root, [switch]$IncludeRevisionFive) {
+    $definitionPath = Join-Path $Root '.assembler'
+    $rootEntries = @(Get-ChildItem -LiteralPath $Root -Force)
+    if ($rootEntries.Count -ne 1 -or $rootEntries[0].Name -cne '.assembler' -or
+        -not $rootEntries[0].PSIsContainer -or ($rootEntries[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'La carpeta ficticia tiene una estructura inesperada.'
+    }
+    $expected = @('workspace-manifest.json', 'revision-0000000000000004.json')
+    if ($IncludeRevisionFive) { $expected += 'revision-0000000000000005.json' }
+    $entries = @(Get-ChildItem -LiteralPath $definitionPath -Force)
+    if ($entries.Count -ne $expected.Count) { throw 'La carpeta ficticia no contiene el numero esperado de archivos.' }
+    foreach ($entry in ($entries | Sort-Object Name)) {
+        if ($entry.Name -cnotin $expected -or $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Se encontro una entrada inesperada en las revisiones ficticias.'
+        }
+        "{0}:{1}" -f $entry.Name, (Get-FileHash -LiteralPath $entry.FullName).Hash
+    }
 }
 
 function Remove-FixtureIfUnchanged {
@@ -306,40 +402,7 @@ try {
 
     $choose = Wait-Ui { Get-EnabledControl 'Elegir carpeta de proyecto' $button } 'boton para abrir la carpeta ficticia'
     Invoke-Control $choose
-    $picker = Wait-Ui { Find-OwnPicker } 'selector nativo para la carpeta ficticia'
-    if ($picker.Current.ProcessId -ne $process.Id -or -not $picker.Current.NativeWindowHandle) {
-        throw 'No se pudo confirmar la propiedad del selector antes de escribir la ruta.'
-    }
-    $item = Wait-Ui { Find-FixtureFolderItem $picker } 'carpeta ficticia visible en Documentos'
-    $item.Select()
-    [void](Wait-Ui { $item.Current.IsSelected } 'seleccion de la fila de la carpeta ficticia')
-    Write-Host 'Fila de la carpeta ficticia seleccionada por accesibilidad.'
-    $pickerHandle = [IntPtr]$picker.Current.NativeWindowHandle
-    if ($pickerHandle -eq $mainWindowHandle) { throw 'Se esperaba una ventana de selector independiente.' }
-    try {
-        $select = Wait-Ui {
-            $uia = Get-PickerAcceptButton $picker
-            if ($uia) { return @{ Automation = $uia; Native = [IntPtr]::Zero } }
-            $native = [FabricatechPickerButtons]::FindAccept($pickerHandle, $process.Id)
-            if ($native -ne [IntPtr]::Zero) { return @{ Automation = $null; Native = $native } }
-        } 'boton visible para aceptar la carpeta seleccionada'
-    }
-    catch {
-        Write-PickerButtonInventory $picker
-        Write-Host ([FabricatechPickerButtons]::InspectAccept($pickerHandle, $process.Id))
-        throw
-    }
-    if (-not $item.Current.IsSelected) { throw 'La fila ficticia dejo de estar seleccionada.' }
-    if ($select.Automation) {
-        Write-Host ("Boton de seleccion verificado: {0} (id {1})." -f $select.Automation.Current.Name, $select.Automation.Current.AutomationId)
-        Invoke-Control $select.Automation
-    } else {
-        Write-Host 'Boton de seleccion verificado por Windows: IDOK visible y habilitado, pertenece al mismo dialogo.'
-        if (-not [FabricatechPickerButtons]::ClickAccept($pickerHandle, $process.Id, $select.Native)) {
-            throw 'Windows no acepto la pulsacion verificada del boton del selector.'
-        }
-    }
-    [void](Wait-Ui { -not (Find-OwnPicker) } 'cierre del selector al elegir la carpeta ficticia')
+    Select-FixtureFolder "Abre una carpeta de proyecto $title" $fixtureName
     $acceptName = 'Abrir revisi' + [char]0x00f3 + 'n verificada'
     $revisionName = ([string][char]0x00da) + 'ltima revisi' + [char]0x00f3 + "n verificada: $revision"
     try {
@@ -385,6 +448,78 @@ try {
     if (Compare-Object $fixtureHashes $after -SyncWindow 0) { throw 'La apertura cambio un archivo del fixture.' }
     if (@(Get-ChildItem -LiteralPath $fixtureFolder -Force).Count -ne 2) { throw 'La apertura agrego archivos al fixture.' }
     Write-Host 'Carpeta ficticia seleccionada y revision cuatro abierta sin modificar sus archivos.'
+
+    $activate = Wait-Ui { Get-EnabledControl 'Activar guardado en carpeta' $button } 'activacion inicial, separada de la apertura'
+    Invoke-Control $activate
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Elegir carpeta para revisiones' $button } 'elegir carpeta inicial')
+    $activateTitle = 'Elige d' + [char]0x00f3 + 'nde guardar las revisiones de este proyecto'
+    Select-FixtureFolder $activateTitle $fixtureName
+    Resolve-Confirmation 'Confirmar carpeta de revisiones' '' $fixtureName $true
+    [void](Wait-Ui { Get-EnabledControl 'Cambiar carpeta de revisiones' $button } 'estado de carpeta vinculada')
+    Write-Host 'Activacion nativa confirmada: carpeta ficticia A.'
+
+    $copyName = 'FabricaTech-copia-test-' + [guid]::NewGuid().ToString('N')
+    $copyRoot = Join-Path $documents $copyName
+    if (Test-Path -LiteralPath $copyRoot) { throw 'El destino ficticio ya existe.' }
+    $baseline = @(Get-TestInventory $fixtureRoot)
+    # Copy only the two known, verified files, after first-time activation.
+    $copyFolder = Join-Path $copyRoot '.assembler'
+    [void][System.IO.Directory]::CreateDirectory($copyFolder)
+    Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $copyFolder 'workspace-manifest.json')
+    Copy-Item -LiteralPath $snapshotPath -Destination (Join-Path $copyFolder 'revision-0000000000000004.json')
+    if (Compare-Object $baseline @(Get-TestInventory $copyRoot) -SyncWindow 0) { throw 'La copia ficticia no coincide con el origen.' }
+
+    $relinkTitle = 'Elige una copia existente para las pr' + [char]0x00f3 + 'ximas revisiones'
+    $confirmTitle = 'Confirmar cambio de carpeta vinculada'
+    $chooseCopy = 'Elegir una copia existente'
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Cambiar carpeta de revisiones' $button } 'cambiar vinculo, no activar')
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        Invoke-Control (Wait-Ui { Get-EnabledControl $chooseCopy $button } 'elegir copia para cambiar carpeta')
+        Select-FixtureFolder $relinkTitle $copyName
+        Resolve-Confirmation $confirmTitle $fixtureName $copyName ($attempt -eq 2)
+        if ($attempt -eq 1) {
+            [void](Wait-Ui { Get-EnabledControl $chooseCopy $button } 'retorno al flujo tras cancelar')
+            if ((Compare-Object $baseline @(Get-TestInventory $fixtureRoot) -SyncWindow 0) -or
+                (Compare-Object $baseline @(Get-TestInventory $copyRoot) -SyncWindow 0)) {
+                throw 'Cancelar modifico archivos de las carpetas ficticias.'
+            }
+        }
+    }
+    # The second native confirmation still described A as current, proving cancellation kept the old link.
+    $relinked = 'Las pr' + [char]0x00f3 + 'ximas revisiones se guardar' + [char]0x00e1 + 'n en la nueva carpeta. La anterior sigue intacta.'
+    [void](Wait-Ui { Get-VisibleNamedElement $relinked } 'confirmacion en la aplicacion del nuevo vinculo')
+    Write-Host 'Cancelacion verificada: A siguio vinculada y ambas carpetas quedaron intactas.'
+    Write-Host 'Cambio de vinculo confirmado de A a B.'
+
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Editar proyecto' $button } 'editar la revision abierta')
+    $edit = Wait-Ui { Get-EnabledControl 'Nombre' ([System.Windows.Automation.ControlType]::Edit) } 'campo Nombre del proyecto'
+    $value = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $nameFive = 'Tienda vecinal revisada'
+    $value.SetValue($nameFive)
+    [void](Wait-Ui { $value.Current.Value -ceq $nameFive } 'nuevo nombre aplicado en el editor')
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Guardar cambios' $button } 'guardar revision cinco')
+    [void](Wait-Ui { Get-VisibleNamedElement $nameFive } 'nombre actualizado del proyecto')
+    $pathFive = Join-Path $copyFolder 'revision-0000000000000005.json'
+    [void](Wait-Ui { Test-Path -LiteralPath $pathFive -PathType Leaf } 'revision cinco escrita en B')
+    $afterFive = @(Get-TestInventory $copyRoot -IncludeRevisionFive | Where-Object { $_ -notlike 'revision-0000000000000005.json:*' })
+    if ((Compare-Object $baseline @(Get-TestInventory $fixtureRoot) -SyncWindow 0) -or
+        (Compare-Object $baseline $afterFive -SyncWindow 0)) {
+        throw 'Guardar la revision cinco altero las copias anteriores.'
+    }
+    $saved = Get-Content -LiteralPath $pathFive -Encoding utf8 -Raw | ConvertFrom-Json
+    if ($saved.payload.sourceId -cne $id -or $saved.payload.sourceRevision -ne 5 -or
+        $saved.payload.brief.name -cne $nameFive -or $saved.sha256 -cnotmatch '^[a-f0-9]{64}$') {
+        throw 'La revision cinco no contiene la edicion esperada.'
+    }
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Mis proyectos locales' $hyperlink } 'volver a la lista de proyectos')
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Abrir proyecto desde carpeta' $button } 'abrir el flujo para verificar B')
+    Invoke-Control (Wait-Ui { Get-EnabledControl 'Elegir carpeta de proyecto' $button } 'elegir B para verificar la copia guardada')
+    Select-FixtureFolder "Abre una carpeta de proyecto $title" $copyName
+    $revisionFiveName = ([string][char]0x00da) + 'ltima revisi' + [char]0x00f3 + 'n verificada: 5'
+    [void](Wait-Ui { Get-VisibleNamedElement $revisionFiveName } 'revision cinco verificada desde disco')
+    Write-Host 'Revision cinco guardada y verificada solo en B; A y las copias anteriores siguen intactas.'
+    # B contains the newly published revision. Leave it for disposal of this runner rather than delete it.
+
 
 }
 catch {

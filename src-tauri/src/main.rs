@@ -59,16 +59,19 @@ async fn workspace_prepare_folder(app: AppHandle, state: State<'_, FolderLinksLo
     }).await.map_err(|_| "No se pudo abrir el selector de carpetas.".to_string())?
 }
 
+// All revision pickers start in local Documents if available; no folder is selected for the user.
+fn revision_folder_picker(app: &AppHandle, title: &str) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    let mut picker = app.dialog().file().set_title(title);
+    if let Ok(documents) = app.path().document_dir() {
+        if documents.is_dir() { picker = picker.set_directory(documents); }
+    }
+    picker
+}
+
 #[tauri::command]
 async fn workspace_open_project_folder(app: AppHandle) -> Result<Option<fabricatech_workspace::FolderHistory>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // Start in the standard local documents location, when it exists.
-        // The picker still requires an explicit choice and can navigate elsewhere.
-        let mut picker = app.dialog().file().set_title("Abre una carpeta de proyecto FábricaTech");
-        if let Ok(documents) = app.path().document_dir() {
-            if documents.is_dir() { picker = picker.set_directory(documents); }
-        }
-        let Some(folder) = picker.blocking_pick_folder() else { return Ok(None); };
+        let Some(folder) = revision_folder_picker(&app, "Abre una carpeta de proyecto FábricaTech").blocking_pick_folder() else { return Ok(None); };
         let path = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
         fabricatech_workspace::open_project_folder(&path).map(Some).map_err(|e| e.to_string())
     }).await.map_err(|_| "No se pudo abrir la carpeta del proyecto.".to_string())?
@@ -84,7 +87,7 @@ async fn workspace_link_folder(app: AppHandle, state: State<'_, FolderLinksLock>
     let lock=state.inner().clone();
     let data=app.path().app_local_data_dir().map_err(|_|"No pude localizar los datos de esta app.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(folder)=app.dialog().file().set_title("Elige dónde guardar las revisiones de este proyecto").blocking_pick_folder() else { return Ok(None); };
+        let Some(folder)=revision_folder_picker(&app, "Elige dónde guardar las revisiones de este proyecto").blocking_pick_folder() else { return Ok(None); };
         let path=folder.into_path().map_err(|_|"Elige una carpeta local.".to_string())?;
         let ensure_unlinked = || {
             if folder_links::has_folder_link(&data, &project_id).map_err(|e| e.to_string())? {
@@ -121,8 +124,7 @@ async fn workspace_relink_definition_folder(
     let lock = state.inner().clone();
     let data = app.path().app_local_data_dir().map_err(|_| "No pude localizar los datos de esta app.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(folder) = app.dialog().file()
-            .set_title("Elige una copia existente para las próximas revisiones")
+        let Some(folder) = revision_folder_picker(&app, "Elige una copia existente para las próximas revisiones")
             .blocking_pick_folder()
         else { return Ok(None); };
         let selected = folder.into_path().map_err(|_| "Elige una carpeta local.".to_string())?;
